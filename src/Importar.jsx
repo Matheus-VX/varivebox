@@ -114,7 +114,8 @@ export default function Importar({ products, purchaseOrders, salesPeriods, isDar
       const upd = {
         purchases_map: { ...(p.purchases_map || {}), [orderId]: qtd },
         price_history: { ...(p.price_history || {}), [orderId]: preco },
-        price_usd: preco
+        price_usd: preco,
+        price_source: 'proforma'
       };
       if (nomes.size === 1) upd.supplier_name = [...nomes][0]; // lembra a correspondência escolhida à mão
       batch.update(ref('products', p.id), upd);

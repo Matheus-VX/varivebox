@@ -544,6 +544,7 @@ export default function App() {
         ...newProductData,
         supplier_name: (newProductData.supplier_name || '').trim(),
         price_usd: newProductData.price_usd === '' || isNaN(parseFloat(String(newProductData.price_usd).replace(',', '.'))) ? null : parseFloat(String(newProductData.price_usd).replace(',', '.')),
+        ...(String(newProductData.price_usd) !== String(editingProduct?.price_usd ?? '') ? { price_source: 'manual' } : {}),
         sales: editingProduct?.sales || {}, 
         purchases_map: editingProduct?.purchases_map || {},
         sortOrder: editingProduct?.sortOrder || products.length
