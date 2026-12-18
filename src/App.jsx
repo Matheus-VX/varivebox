@@ -1,12 +1,13 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { initializeApp } from 'firebase/app';
-import { 
-  getFirestore, collection, doc, setDoc, onSnapshot, 
-  deleteDoc, updateDoc, getDoc, writeBatch 
-} from 'firebase/firestore';
-import { 
-  getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut 
-} from 'firebase/auth';
+import {
+  auth, db, appId, MODO_TESTE, resetarDadosTeste,
+  collection, doc, setDoc, onSnapshot, deleteDoc, updateDoc, getDoc, writeBatch,
+  signInWithEmailAndPassword, onAuthStateChanged, signOut
+} from './db';
+import { fazerBackup, ultimoBackup } from './backup';
+import { useCotacaoDolar, fmtUSD, fmtBRL } from './cotacao';
+import Importar from './Importar';
+import Chat from './assistente/Chat';
 
 import { 
   LayoutDashboard, Package, ShoppingCart, TrendingUp, AlertTriangle, 
@@ -15,7 +16,7 @@ import {
   Trash2, X, PlusSquare, Settings2, Tag, ArrowRightLeft, Loader2,
   AlertCircle, Zap, BarChart3, ListFilter, Activity, LineChart as LineChartIcon,
   TrendingDown, Star, Info, Eye, EyeOff, Lock, User, Rocket, LogOut, Sun, Moon,
-  GripVertical, Pin, Ghost, Sparkles, ListChecks, Play, ArchiveX, PlusCircle
+  GripVertical, Pin, Ghost, Sparkles, ListChecks, Play, ArchiveX, PlusCircle, Download, DollarSign, Upload, RefreshCw
 } from 'lucide-react';
 import { 
   Line, XAxis, YAxis, CartesianGrid, Tooltip, 
@@ -38,22 +39,6 @@ const CargoShipIcon = ({ size = 24, className = "" }) => (
   </svg>
 );
 
-// --- CONFIGURAÇÃO FIREBASE ---
-const firebaseConfig = {
-  apiKey: "AIzaSyDVFYq1pU_65OrVUnqIP59otQ4AuiQgSVA",
-  authDomain: "controle-de-estoque-53b05.firebaseapp.com",
-  projectId: "controle-de-estoque-53b05",
-  storageBucket: "controle-de-estoque-53b05.firebasestorage.app",
-  messagingSenderId: "451168347549",
-  appId: "1:451168347549:web:e8527565e0daba9d483b74",
-  measurementId: "G-ZZ1BBM7HRX"
-};
-
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const db = getFirestore(app);
-const appId = typeof __app_id !== 'undefined' ? __app_id : 'varivebox-v3-final';
-
 const MONTH_NAMES = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
 const YEARS_LIST = ['2023', '2024', '2025', '2026', '2027', '2028'];
 const CURRENT_YEAR = new Date().getFullYear().toString();
@@ -64,7 +49,7 @@ const StatCard = ({ title, value, sub, icon: Icon, colorClass, active, tooltipLi
 
   return (
     <div 
-      className={`relative p-5 rounded-2xl border-l-4 shadow-sm transition-all duration-300 border-2 
+      className={`relative px-4 py-3 rounded-2xl border-l-4 shadow-sm transition-all duration-300 border-2 
         ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} 
         ${active ? 'ring-2 ring-red-500 border-red-500 animate-pulse' : colorClass}
         ${showTooltip ? 'z-[60] scale-[1.02]' : 'z-10'}
@@ -75,10 +60,10 @@ const StatCard = ({ title, value, sub, icon: Icon, colorClass, active, tooltipLi
         <div className="flex justify-between items-start">
             <div>
                 <p className={`text-[10px] font-black uppercase mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>{title}</p>
-                <h3 className={`text-2xl font-black leading-none ${active ? 'text-red-600' : isDark ? 'text-white' : 'text-slate-900'}`}>{value}</h3>
-                {sub && <p className={`text-[10px] mt-2 font-bold uppercase ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>{sub}</p>}
+                <h3 className={`text-xl font-black leading-none ${active ? 'text-red-600' : isDark ? 'text-white' : 'text-slate-900'}`}>{value}</h3>
+                {sub && <p title={sub} className={`text-[10px] mt-1 font-bold uppercase line-clamp-1 ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>{sub}</p>}
             </div>
-            <div className={`p-2 rounded-xl ${active ? 'bg-red-500/10 text-red-500' : isDark ? 'bg-slate-700 text-slate-300' : 'bg-slate-100 text-slate-950'}`}>
+            <div className={`p-1.5 rounded-xl shrink-0 ${active ? 'bg-red-500/10 text-red-500' : isDark ? 'bg-slate-700 text-slate-300' : 'bg-slate-100 text-slate-950'}`}>
                 <Icon size={18} />
             </div>
         </div>
@@ -119,6 +104,7 @@ export default function App() {
   const [purchaseOrders, setPurchaseOrders] = useState([]);
   const [salesPeriods, setSalesPeriods] = useState([]);
   const [savedOrders, setSavedOrders] = useState([]);
+  const [faqExtra, setFaqExtra] = useState([]);
   
   // Dashboard Filters
   const [dashFilterYear, setDashFilterYear] = useState(CURRENT_YEAR);
@@ -149,7 +135,7 @@ export default function App() {
   // Modals Regulares
   const [editingProduct, setEditingProduct] = useState(null);
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
-  const [newProductData, setNewProductData] = useState({ cod: '', desc: '', groupId: '' });
+  const [newProductData, setNewProductData] = useState({ cod: '', desc: '', groupId: '', supplier_name: '', price_usd: '' });
   const [editingGroup, setEditingGroup] = useState(null);
   const [newGroupData, setNewGroupData] = useState({ name: '', color: '#3b82f6' });
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
@@ -179,6 +165,24 @@ export default function App() {
   
   const [isListDeleteModalOpen, setIsListDeleteModalOpen] = useState(false);
   const [listToDelete, setListToDelete] = useState(null);
+
+  const cotacao = useCotacaoDolar();
+  const [simCotacao, setSimCotacao] = useState('');
+  const [simReajuste, setSimReajuste] = useState(0);
+  const [backupStatus, setBackupStatus] = useState('');
+  const [ultimoBkp, setUltimoBkp] = useState(ultimoBackup());
+
+  const [backupMenu, setBackupMenu] = useState(false);
+  const handleBackup = async (tipo) => {
+    setBackupMenu(false);
+    setBackupStatus('gerando');
+    try { const b = await fazerBackup(tipo); setUltimoBkp(b.exportadoEm); setBackupStatus('ok'); }
+    catch (e) { console.error(e); setBackupStatus('erro'); }
+    setTimeout(() => setBackupStatus(''), 4000);
+  };
+  const diasSemBackup = ultimoBkp ? Math.floor((Date.now() - new Date(ultimoBkp).getTime()) / 86400000) : null;
+
+  useEffect(() => { document.getElementById('scrollable-content')?.scrollTo({ top: 0 }); }, [activeTab]);
 
   const isDark = theme === 'dark';
 
@@ -232,8 +236,9 @@ export default function App() {
     const unsubPeriods = onSnapshot(getColRef('salesPeriods'), snap => setSalesPeriods(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
     const unsubProducts = onSnapshot(getColRef('products'), snap => setProducts(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
     const unsubSavedOrders = onSnapshot(getColRef('savedOrders'), snap => setSavedOrders(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
+    const unsubFaq = onSnapshot(getColRef('assistenteFAQ'), snap => setFaqExtra(snap.docs.map(d => ({ id: d.id, ...d.data() }))), () => setFaqExtra([]));
     
-    return () => { unsubGroups(); unsubOrders(); unsubPeriods(); unsubProducts(); unsubSavedOrders(); };
+    return () => { unsubGroups(); unsubOrders(); unsubPeriods(); unsubProducts(); unsubSavedOrders(); unsubFaq(); };
   }, [user]);
 
   // --- LOGICA DE DADOS CRÍTICOS ---
@@ -453,6 +458,51 @@ export default function App() {
     return { est, ven, urg, slow, top };
   }, [dashboardFilteredData, dashPeriods]);
 
+  // --- PRAZO REAL CHINA → CHEGADA (pelas datas dos lotes) ---
+  const prazo = useMemo(() => {
+    const lotes = (purchaseOrders || [])
+      .filter(o => o.order_date && o.arrival_date)
+      .map(o => ({ num: o.order_num, data: o.order_date, dias: Math.round((new Date(o.arrival_date) - new Date(o.order_date)) / 86400000) }))
+      .filter(x => x.dias > 0 && x.dias < 400)
+      .sort((a, b) => String(b.data).localeCompare(String(a.data)));
+    // Prazos abaixo de 30 dias não são viagem da China (provável erro de data) e ficam de fora.
+    const validos = lotes.filter(x => x.dias >= 30);
+    const ignorados = lotes.filter(x => x.dias < 30);
+    const ord = validos.map(x => x.dias).sort((a, b) => a - b);
+    const mediana = ord.length ? (ord.length % 2 ? ord[(ord.length - 1) / 2] : Math.round((ord[ord.length / 2 - 1] + ord[ord.length / 2]) / 2)) : 120;
+    const media = ord.length ? Math.round(ord.reduce((s, x) => s + x, 0) / ord.length) : 120;
+    return { lotes: validos, ignorados, geral: media, recente: mediana, meses: Math.max(1, Math.ceil(mediana / 30.4)) };
+  }, [purchaseOrders]);
+
+  // --- CURVA ABC (saídas dos últimos 12 meses lançados) ---
+  const curvaABC = useMemo(() => {
+    const lista = [...processedDataList].sort((a, b) => (b.s12m?.units || 0) - (a.s12m?.units || 0));
+    const total = lista.reduce((s, p) => s + (p.s12m?.units || 0), 0) || 1;
+    let acum = 0; const mapa = {};
+    lista.forEach(p => { acum += (p.s12m?.units || 0); const f = acum / total; mapa[p.id] = (p.s12m?.units || 0) === 0 ? 'C' : f <= 0.8 ? 'A' : f <= 0.95 ? 'B' : 'C'; });
+    return mapa;
+  }, [processedDataList]);
+
+  // --- REPOSIÇÃO: quando pedir cada item ---
+  const reposicao = useMemo(() => {
+    const fantasmas = new Set(purchaseOrders.filter(o => o.isGhost).map(o => o.id));
+    const hoje = new Date();
+    return dashboardFilteredData.map(p => {
+      const transito = Object.entries(p.purchases_map || {}).reduce((s, [o, q]) => s + (fantasmas.has(o) ? (parseInt(q) || 0) : 0), 0);
+      const media = (p.s6m?.units || 0) / 6;
+      if (media <= 0) return { p, transito, media, cob: null };
+      const cob = Math.max(0, p.stock) / media;
+      const cobTransito = Math.max(0, p.stock + transito) / media;
+      const ruptura = new Date(hoje.getTime() + cobTransito * 30.4 * 86400000);
+      const pedirAte = new Date(ruptura.getTime() - prazo.recente * 86400000);
+      const dias = Math.round((pedirAte - hoje) / 86400000);
+      return { p, transito, media, cob, cobTransito, ruptura, pedirAte, dias };
+    }).filter(r => r.cob !== null).sort((a, b) => a.dias - b.dias);
+  }, [dashboardFilteredData, purchaseOrders, prazo]);
+
+  const valorEstoqueUSD = useMemo(() => dashboardFilteredData.reduce((s, p) => s + (p.price_usd && p.stock > 0 ? p.price_usd * p.stock : 0), 0), [dashboardFilteredData]);
+  const pecasTransito = reposicao.reduce((s, r) => s + r.transito, 0);
+
   // Encontrar onde inicia a previsão "longe" (> 3 meses) para pintar de vermelho no gráfico
   const redStartPt = chartResults.points.find(p => p.monthsAhead === 4);
   const redEndPt = chartResults.points[chartResults.points.length - 1];
@@ -464,10 +514,10 @@ export default function App() {
   const handleOpenProductModal = (product = null) => {
     if (product) {
       setEditingProduct(product);
-      setNewProductData({ cod: product.cod, desc: product.desc, groupId: product.groupId });
+      setNewProductData({ cod: product.cod, desc: product.desc, groupId: product.groupId, supplier_name: product.supplier_name || '', price_usd: product.price_usd ?? '' });
     } else {
       setEditingProduct(null);
-      setNewProductData({ cod: '', desc: '', groupId: groups[0]?.id || '' });
+      setNewProductData({ cod: '', desc: '', groupId: groups[0]?.id || '', supplier_name: '', price_usd: '' });
     }
     setIsProductModalOpen(true);
   };
@@ -476,7 +526,9 @@ export default function App() {
     if (!newProductData.cod || !user) return;
     const id = editingProduct ? editingProduct.id : String(Date.now());
     await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'products', id), { 
-        ...newProductData, 
+        ...newProductData,
+        supplier_name: (newProductData.supplier_name || '').trim(),
+        price_usd: newProductData.price_usd === '' || isNaN(parseFloat(String(newProductData.price_usd).replace(',', '.'))) ? null : parseFloat(String(newProductData.price_usd).replace(',', '.')),
         sales: editingProduct?.sales || {}, 
         purchases_map: editingProduct?.purchases_map || {},
         sortOrder: editingProduct?.sortOrder || products.length
@@ -680,7 +732,7 @@ export default function App() {
   const generateAIOrder = (offset = simulateOrderMonthOffset) => {
     const aiItems = [];
     let earliestDate = new Date();
-    earliestDate.setMonth(earliestDate.getMonth() + offset + 4); 
+    earliestDate.setMonth(earliestDate.getMonth() + offset + prazo.meses); 
     
     let hasCritical = false;
     const currentMonthIndex = new Date().getMonth();
@@ -738,7 +790,7 @@ export default function App() {
         }
 
         let futureConsumption = 0;
-        for(let i=0; i<7; i++) { 
+        for(let i=0; i<prazo.meses + 3; i++) { 
             const m = (currentMonthIndex + offset + i) % 12;
             futureConsumption += avgMonthlySales * (seasonalIndices[m] || 1);
         }
@@ -755,7 +807,7 @@ export default function App() {
                 if (!hasCritical && avgMonthlySales > 0) {
                     const monthsUntilZero = projectedStock / avgMonthlySales;
                     const limitDate = new Date();
-                    limitDate.setMonth(limitDate.getMonth() + offset + Math.floor(monthsUntilZero) - 4);
+                    limitDate.setMonth(limitDate.getMonth() + offset + Math.floor(monthsUntilZero) - prazo.meses);
                     if (limitDate < earliestDate) earliestDate = limitDate;
                 }
             }
@@ -914,6 +966,13 @@ export default function App() {
   if (authLoading) return <div className="h-screen flex items-center justify-center bg-slate-950"><Loader2 className="animate-spin text-orange-500" size={40}/></div>;
 
   return (
+    <>
+    {MODO_TESTE && (
+      <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-[200] bg-yellow-400 text-black text-[11px] font-black uppercase px-4 py-2 rounded-full shadow-2xl flex items-center gap-3">
+        Modo teste: cópia local, nada vai para o Firebase
+        <button onClick={() => { if (confirm('Voltar a cópia de teste para o backup original?')) resetarDadosTeste(); }} className="underline">Restaurar cópia</button>
+      </div>
+    )}
     <div className={`flex h-screen font-sans overflow-hidden font-bold transition-colors duration-300 ${isDark ? 'bg-slate-950 text-white' : 'bg-[#f8fafc] text-slate-900'}`}>
       <style>{`
         .high-contrast-text, .table-header-dark th, th[class*="bg-orange-"], th[class*="bg-blue-"], .bg-orange-600 input, .bg-blue-600 input, .bg-orange-500 input, .bg-orange-500 button {
@@ -972,20 +1031,55 @@ export default function App() {
               <div className="bg-orange-500 p-2 rounded-lg shadow-inner"><CargoShipIcon size={22} className="text-white" /></div>
               {sidebarOpen && <span className="text-xl uppercase italic font-black">VX Import</span>}
             </div>
+            <button onClick={cotacao.atualizar} title={cotacao.em ? `Fonte: ${cotacao.fonte} · ${cotacao.em.toLocaleString('pt-BR')} · clique para atualizar` : 'Cotação do dólar'} className="mx-4 mt-4 p-3 rounded-xl bg-green-500/10 border border-green-500/30 text-left flex items-center gap-3 hover:bg-green-500/20 transition-colors">
+              <DollarSign size={20} className="text-green-400 shrink-0" />
+              {sidebarOpen && (
+                <span className="flex flex-col leading-tight">
+                  <span className="text-[9px] uppercase text-green-300/80">Dólar comercial agora</span>
+                  <span className="text-lg font-black text-green-400">{cotacao.carregando ? '...' : cotacao.erro ? 'sem conexão' : fmtBRL(cotacao.valor)}</span>
+                  {cotacao.variacao != null && <span className={`text-[9px] ${cotacao.variacao >= 0 ? 'text-red-300' : 'text-green-300'}`}>{cotacao.variacao >= 0 ? '▲' : '▼'} {Math.abs(cotacao.variacao).toFixed(2)}% hoje</span>}
+                </span>
+              )}
+            </button>
             <nav className="flex-1 p-4 space-y-2 overflow-y-auto custom-scrollbar">
               {[
                 { id: 'dashboard', label: 'Visão Geral', icon: LayoutDashboard },
                 { id: 'register', label: 'Cadastrar Itens', icon: PlusSquare },
                 { id: 'purchases', label: 'Lançar Compras', icon: ShoppingCart },
                 { id: 'sales', label: 'Lançar Vendas', icon: TrendingUp },
-                { id: 'products', label: 'Estoque Total', icon: Package }
+                { id: 'products', label: 'Estoque Total', icon: Package },
+                { id: 'import', label: 'Importar Relatórios', icon: Upload }
               ].map(item => (
                 <button key={item.id} onClick={() => setActiveTab(item.id)} className={`w-full flex items-center gap-3 p-3 rounded-xl transition-all ${activeTab === item.id ? 'bg-orange-500 text-white shadow-lg shadow-orange-500/30' : 'text-slate-400 hover:bg-slate-800'}`}>
                   <item.icon size={20} />{sidebarOpen && <span className="text-sm">{item.label}</span>}
                 </button>
               ))}
             </nav>
-            <div className="p-4 flex flex-col gap-2 border-t border-slate-700/50">
+            <div className="p-4 flex flex-col gap-2 border-t border-slate-700/50 relative">
+                {backupMenu && (
+                  <div className="absolute bottom-full left-3 mb-2 w-60 bg-slate-800 border border-slate-600 rounded-xl shadow-2xl p-2 z-50">
+                    <p className="text-[9px] uppercase text-slate-400 px-2 pb-1">Baixar backup em:</p>
+                    {[
+                      { tipo: 'excel', t: 'Excel (.xlsx)', d: 'Para consultar e imprimir' },
+                      { tipo: 'json', t: 'Código do banco (.json)', d: 'Para restaurar em caso de perda' },
+                      { tipo: 'ambos', t: 'Os dois', d: 'Recomendado' }
+                    ].map(o => (
+                      <button key={o.tipo} onClick={() => handleBackup(o.tipo)} className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-700 transition-colors">
+                        <span className="block text-xs font-black text-white">{o.t}</span>
+                        <span className="block text-[9px] text-slate-400 font-bold">{o.d}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <button onClick={() => setBackupMenu(!backupMenu)} disabled={backupStatus === 'gerando'} title="Escolha baixar em Excel, em JSON ou os dois" className={`flex items-center gap-3 p-3 rounded-xl transition-colors ${diasSemBackup === null || diasSemBackup > 7 ? 'text-yellow-300 hover:bg-yellow-500/10' : 'text-emerald-400 hover:bg-emerald-500/10'}`}>
+                  {backupStatus === 'gerando' ? <Loader2 size={20} className="animate-spin"/> : <Download size={20}/>}
+                  {sidebarOpen && (
+                    <span className="flex flex-col items-start leading-tight">
+                      <span className="text-sm uppercase font-black">{backupStatus === 'ok' ? 'Backup baixado!' : backupStatus === 'erro' ? 'Erro no backup' : 'Fazer backup'}</span>
+                      <span className="text-[9px] font-bold opacity-70 normal-case">{ultimoBkp ? `Último: ${new Date(ultimoBkp).toLocaleDateString('pt-BR')}${diasSemBackup > 7 ? ` (há ${diasSemBackup} dias)` : ''}` : 'Nenhum backup neste computador'}</span>
+                    </span>
+                  )}
+                </button>
                 <button onClick={() => setIsLogoutModalOpen(true)} className="flex items-center gap-3 p-3 text-red-400 hover:bg-red-500/10 rounded-xl transition-colors"><LogOut size={20}/>{sidebarOpen && <span className="text-sm uppercase font-black text-red-400">Sair</span>}</button>
                 <button onClick={() => setSidebarOpen(!sidebarOpen)} className="p-2 text-slate-500 hover:text-white flex justify-center"><ChevronLeft size={20}/></button>
             </div>
@@ -993,7 +1087,7 @@ export default function App() {
 
           <main className="flex-1 flex flex-col overflow-hidden relative">
             <header className={`h-20 border-b flex items-center justify-between px-8 z-20 shadow-sm transition-colors ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`}>
-              <h2 className="text-xl font-black uppercase italic text-orange-500">{activeTab === 'dashboard' ? "Inteligência" : activeTab}</h2>
+              <h2 className="text-xl font-black uppercase italic text-orange-500">{({ dashboard: 'Inteligência', register: 'Cadastrar Itens', purchases: 'Lançar Compras', sales: 'Lançar Vendas', products: 'Estoque Total', import: 'Importar Relatórios' })[activeTab] || activeTab}</h2>
               <div className="flex items-center gap-6">
                 <div className="relative w-64 font-black">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
@@ -1013,7 +1107,7 @@ export default function App() {
               </div>
             </header>
 
-            <div id="scrollable-content" className={`relative flex-1 overflow-y-auto p-6 space-y-8 transition-colors ${isDark ? 'bg-slate-950' : 'bg-slate-50/50'}`}>
+            <div id="scrollable-content" className={`relative flex-1 overflow-y-auto p-4 space-y-4 transition-colors ${isDark ? 'bg-slate-950' : 'bg-slate-50/50'}`}>
               
               {markers.filter(m => m.tab === activeTab).map(m => (
                 <div 
@@ -1029,9 +1123,9 @@ export default function App() {
               ))}
 
               {activeTab === 'dashboard' && (
-                <div className="space-y-8 animate-in fade-in font-bold">
+                <div className="space-y-4 animate-in fade-in font-bold">
                   {/* Filtros Dashboard */}
-                  <div className={`p-4 rounded-2xl border-2 shadow-sm flex flex-wrap gap-8 items-center ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+                  <div className={`px-4 py-3 rounded-2xl border-2 shadow-sm flex flex-wrap gap-x-5 gap-y-2 items-end ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
                       <div className="flex flex-col gap-1">
                         <span className="text-[9px] uppercase font-black opacity-60">Modo Filtro</span>
                         <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
@@ -1058,10 +1152,10 @@ export default function App() {
                         </div>
                       )}
                       <div className="space-y-1"><span className="text-[9px] uppercase font-black opacity-60">Grupo</span><select className="block text-xs font-black rounded-lg border-2 p-2 outline-none theme-select" value={dashFilterGroup} onChange={e => setDashFilterGroup(e.target.value)}><option value="Todos">Todos os Grupos</option>{groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}</select></div>
-                      <div className="space-y-1"><span className="text-[9px] uppercase font-black opacity-60">Modelo</span><select className="block text-xs font-black rounded-lg border-2 p-2 outline-none theme-select" value={dashFilterModel} onChange={e => setDashFilterModel(e.target.value)}><option value="Todos">Todos os Modelos</option>{[...products].sort((a,b)=>(a.sortOrder||0)-(b.sortOrder||0)).map(p => <option key={p.id} value={p.id}>{p.cod} - {p.desc}</option>)}</select></div>
+                      <div className="space-y-1 flex-1 min-w-[220px] max-w-[420px]"><span className="text-[9px] uppercase font-black opacity-60">Modelo</span><select className="block w-full text-xs font-black rounded-lg border-2 p-2 outline-none theme-select" value={dashFilterModel} onChange={e => setDashFilterModel(e.target.value)}><option value="Todos">Todos os Modelos</option>{[...products].sort((a,b)=>(a.sortOrder||0)-(b.sortOrder||0)).map(p => <option key={p.id} value={p.id}>{p.cod} - {p.desc}</option>)}</select></div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-4">
+                  <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
                     <StatCard title="Estoque Atual" value={dashboardKPIs.est} sub="Unidades em Mão" icon={Package} colorClass="border-blue-500" isDark={isDark} />
                     <StatCard title="Vendas no Período" value={dashboardKPIs.ven} sub="Total Unidades" icon={TrendingUp} colorClass="border-green-500" isDark={isDark} />
                     <StatCard title="Urgência" value={dashboardKPIs.urg.length} sub="Giro Crítico" icon={AlertCircle} colorClass="border-orange-500" active={dashboardKPIs.urg.length > 0} tooltipList={dashboardKPIs.urg} isDark={isDark} />
@@ -1070,9 +1164,9 @@ export default function App() {
                     <StatCard title="Carro-Chefe" value={dashboardKPIs.top?.cod || "---"} sub={dashboardKPIs.top?.desc || "Melhor Saída"} icon={Star} colorClass="border-yellow-500 text-yellow-500" isDark={isDark} />
                   </div>
 
-                  <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-                      <div className={`col-span-1 lg:col-span-3 p-8 rounded-3xl border-2 shadow-sm h-[450px] flex flex-col ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
-                        <div className="flex justify-between items-center mb-6">
+                  <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
+                      <div className={`col-span-1 lg:col-span-3 px-5 py-4 rounded-3xl border-2 shadow-sm h-[380px] flex flex-col ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+                        <div className="flex justify-between items-center mb-2">
                           <h3 className={`text-sm font-black uppercase flex items-center gap-2 ${isDark ? 'text-slate-200' : 'text-slate-900'}`}><BarChart3 size={20} className="text-blue-500" /> Curva de Vendas vs Previsões IA</h3>
                           <div className="flex gap-2">
                               <span className="text-[10px] uppercase font-black opacity-60 self-center mr-2">Prever:</span>
@@ -1106,10 +1200,10 @@ export default function App() {
                         </ResponsiveContainer>
                       </div>
 
-                      <div className="col-span-1 flex flex-col gap-6">
-                          <div className={`p-6 rounded-3xl border-2 flex flex-col justify-center items-center text-center shadow-lg transition-transform hover:scale-105 ${isDark ? 'bg-purple-900/20 border-purple-800' : 'bg-purple-50 border-purple-200'}`}>
-                              <div className="p-4 bg-purple-500 rounded-full text-white mb-4 shadow-lg shadow-purple-500/30 animate-bounce">
-                                  <Zap size={28}/>
+                      <div className="col-span-1 flex flex-col gap-4">
+                          <div className={`p-4 rounded-3xl border-2 flex flex-col justify-center items-center text-center shadow-lg transition-transform hover:scale-105 ${isDark ? 'bg-purple-900/20 border-purple-800' : 'bg-purple-50 border-purple-200'}`}>
+                              <div className="p-2.5 bg-purple-500 rounded-full text-white mb-2 shadow-lg shadow-purple-500/30">
+                                  <Zap size={20}/>
                               </div>
                               <h4 className={`text-xs font-black uppercase mb-1 opacity-80 ${isDark ? 'text-purple-400' : 'text-purple-700'}`}>Maior Venda Futura</h4>
                               <div className="text-3xl font-black mb-2 text-purple-600 dark:text-purple-400">
@@ -1120,9 +1214,9 @@ export default function App() {
                               </div>
                           </div>
 
-                          <div className={`p-6 rounded-3xl border-2 flex-1 ${isDark ? 'bg-slate-800/50 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
-                              <h4 className="text-xs font-black flex items-center gap-2 mb-4 text-blue-500 uppercase tracking-wider"><Info size={16}/> O que são as tendências?</h4>
-                              <div className="space-y-4 text-[10px] uppercase font-bold opacity-80 leading-relaxed">
+                          <div className={`p-4 rounded-3xl border-2 flex-1 ${isDark ? 'bg-slate-800/50 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
+                              <h4 className="text-xs font-black flex items-center gap-2 mb-3 text-blue-500 uppercase tracking-wider"><Info size={16}/> O que são as tendências?</h4>
+                              <div className="space-y-3 text-[10px] uppercase font-bold opacity-80 leading-snug">
                                   <div className="border-l-4 border-orange-500 pl-3">
                                       <strong className="text-orange-500 text-xs block mb-1">Tendência por Média</strong>
                                       Projeção linear baseada na média global.
@@ -1136,12 +1230,58 @@ export default function App() {
                       </div>
                   </div>
 
+                  {/* Painel de Reposição */}
+                  <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
+                    <div className="flex flex-col gap-3">
+                      <div className={`px-4 py-3 rounded-2xl border-2 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`} title={[...prazo.lotes.map(l => `Lote ${l.num}: ${l.dias} dias`), ...prazo.ignorados.map(l => `Lote ${l.num}: ${l.dias} dias (ignorado: menos de 30 dias)`)].join('\n')}>
+                        <p className="text-[10px] uppercase font-black text-slate-500">Prazo China → chegada</p>
+                        <p className="text-xl font-black">{prazo.recente} dias <span className="text-xs text-slate-500">(~{prazo.meses} meses)</span></p>
+                        <p className="text-[10px] font-bold text-slate-500 uppercase">Mediana de {prazo.lotes.length} lotes · média {prazo.geral} dias{prazo.ignorados.length ? ` · ${prazo.ignorados.length} ignorado(s)` : ''}</p>
+                      </div>
+                      <div className={`px-4 py-3 rounded-2xl border-2 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+                        <p className="text-[10px] uppercase font-black text-slate-500 flex items-center gap-1"><Ghost size={12}/> Em trânsito (lotes desligados)</p>
+                        <p className="text-xl font-black">{pecasTransito.toLocaleString('pt-BR')} peças</p>
+                        <p className="text-[10px] font-bold text-slate-500 uppercase">Já somadas no "pedir até"</p>
+                      </div>
+                      <div className={`px-4 py-3 rounded-2xl border-2 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+                        <p className="text-[10px] uppercase font-black text-slate-500">Estoque em dólar</p>
+                        <p className="text-xl font-black text-green-600">{valorEstoqueUSD ? fmtUSD(valorEstoqueUSD) : '—'}</p>
+                        <p className="text-[10px] font-bold text-slate-500 uppercase">{valorEstoqueUSD && cotacao.valor ? `≈ ${fmtBRL(valorEstoqueUSD * cotacao.valor)} no dólar de hoje` : 'Entra ao importar Proformas'}</p>
+                      </div>
+                    </div>
+                    <div className={`lg:col-span-3 rounded-2xl border-2 overflow-hidden flex flex-col ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+                      <div className={`px-4 py-2.5 flex items-center justify-between font-black uppercase text-xs ${isDark ? 'bg-slate-800 text-white' : 'bg-slate-950 text-white'}`}>
+                        <span className="flex items-center gap-2"><Clock size={16} className="text-orange-500"/> Quando pedir (prazo de {prazo.recente} dias)</span>
+                        <span className="text-[9px] text-slate-400 normal-case font-bold">ritmo dos últimos 6 meses · {reposicao.filter(r => r.dias <= 0).length} atrasado(s) · {reposicao.filter(r => r.dias > 0 && r.dias <= 30).length} para este mês</span>
+                      </div>
+                      <div className="overflow-auto max-h-[262px] custom-scrollbar">
+                        <table className="w-full text-xs font-black">
+                          <thead className={`sticky top-0 text-[9px] uppercase ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
+                            <tr><th className="px-3 py-1.5 text-left">Item</th><th className="text-center">Saldo</th><th className="text-center">Em trânsito</th><th className="text-center">Média/mês</th><th className="text-center">Dura até</th><th className="text-center">Pedir até</th></tr>
+                          </thead>
+                          <tbody className={`divide-y ${isDark ? 'divide-slate-800' : 'divide-slate-100'}`}>
+                            {reposicao.slice(0, 40).map(r => (
+                              <tr key={r.p.id} className="table-row-hover">
+                                <td className="px-3 py-1 border-l-4" style={{ borderLeftColor: r.p.groupInfo.color }}>{r.p.cod} <span className="text-[10px] text-slate-500 font-bold">{r.p.desc}</span></td>
+                                <td className="text-center">{r.p.stock}</td>
+                                <td className="text-center">{r.transito || '—'}</td>
+                                <td className="text-center">{r.media.toFixed(1)}</td>
+                                <td className="text-center whitespace-nowrap">{r.ruptura.toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' })}</td>
+                                <td className="text-center whitespace-nowrap px-2"><span className="px-2 py-0.5 rounded-full text-[10px]" style={{ background: r.dias <= 0 ? '#ef4444' : r.dias <= 30 ? '#f97316' : r.dias <= 60 ? '#facc15' : 'transparent', color: r.dias <= 30 ? '#fff' : r.dias <= 60 ? '#000' : '#16a34a' }}>{r.dias <= 0 ? `atrasado ${-r.dias}d` : r.pedirAte.toLocaleDateString('pt-BR')}</span></td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+
                   <div className={`rounded-3xl border-2 shadow-sm overflow-hidden ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
-                      <div className={`p-4 flex items-center gap-2 font-black uppercase text-xs border-b ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-950 text-white'}`}><ListFilter size={18} className="text-orange-500" /> Inteligência de Performance</div>
+                      <div className={`px-4 py-2.5 flex items-center gap-2 font-black uppercase text-xs border-b ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-950 text-white'}`}><ListFilter size={18} className="text-orange-500" /> Inteligência de Performance</div>
                       <table className="w-full text-xs text-left font-black">
                         <thead className="uppercase text-[10px] font-black table-header-dark text-white">
                           <tr>
-                            <th className="p-4 high-contrast-text">Modelo / Descrição</th>
+                            <th className="px-3 py-2 high-contrast-text">Modelo / Descrição</th>
                             <th className="text-center high-contrast-text">Giro Total %</th>
                             <th className="text-center high-contrast-text">Janela 3m</th>
                             <th className="text-center high-contrast-text">Janela 6m</th>
@@ -1153,25 +1293,25 @@ export default function App() {
                         <tbody className={`divide-y ${isDark ? 'divide-slate-800' : 'divide-slate-200'}`}>
                           {dashboardFilteredData.map(p => (
                             <tr key={p.id} className={`${p.turnoverPerc >= 80 ? isDark ? 'bg-orange-500/5' : 'bg-orange-50' : p.stock <= 0 ? isDark ? 'bg-red-500/5' : 'bg-red-50' : ''} transition-all group table-row-hover`}>
-                              <td className="p-4 border-l-4 font-black" style={{ borderLeftColor: p.groupInfo.color }}>
-                                  <div className={isDark ? 'text-white' : 'text-slate-900'}>{p.cod}</div>
-                                  <div className="text-[10px] text-slate-500 uppercase font-bold">{p.desc}</div>
+                              <td className="px-3 py-1.5 border-l-4 font-black" style={{ borderLeftColor: p.groupInfo.color }}>
+                                  <span className={isDark ? 'text-white' : 'text-slate-900'}>{p.cod}</span>
+                                  <span className="ml-2 text-[10px] text-slate-500 uppercase font-bold">{p.desc}</span>
                               </td>
-                              <td className={`p-4 text-center font-black ${isDark ? 'text-slate-300' : 'text-slate-900'}`}>{p.turnoverPerc.toFixed(1)}%</td>
-                              <td className="p-4 text-center">
-                                <div className="text-[10px] text-blue-500">{p.s3m.perc}%</div>
-                                <div className="text-[9px] opacity-50">{p.s3m.units} un</div>
+                              <td className={`px-3 py-1.5 text-center font-black ${isDark ? 'text-slate-300' : 'text-slate-900'}`}>{p.turnoverPerc.toFixed(1)}%</td>
+                              <td className="px-3 py-1.5 text-center whitespace-nowrap">
+                                <span className="text-[10px] text-blue-500">{p.s3m.perc}%</span>
+                                <span className="text-[9px] opacity-50 ml-1">{p.s3m.units} un</span>
                               </td>
-                              <td className="p-4 text-center">
-                                <div className="text-[10px] text-blue-500">{p.s6m.perc}%</div>
-                                <div className="text-[9px] opacity-50">{p.s6m.units} un</div>
+                              <td className="px-3 py-1.5 text-center whitespace-nowrap">
+                                <span className="text-[10px] text-blue-500">{p.s6m.perc}%</span>
+                                <span className="text-[9px] opacity-50 ml-1">{p.s6m.units} un</span>
                               </td>
-                              <td className="p-4 text-center">
-                                <div className="text-[10px] text-blue-500">{p.s12m.perc}%</div>
-                                <div className="text-[9px] opacity-50">{p.s12m.units} un</div>
+                              <td className="px-3 py-1.5 text-center whitespace-nowrap">
+                                <span className="text-[10px] text-blue-500">{p.s12m.perc}%</span>
+                                <span className="text-[9px] opacity-50 ml-1">{p.s12m.units} un</span>
                               </td>
-                              <td className="p-4 text-center font-black"><div className={p.constClr}>{p.constLabel}</div></td>
-                              <td className="p-4 text-center"><span className={`status-badge px-3 py-1 rounded-full text-[9px] uppercase shadow-sm ${p.recColor}`}>{p.recommendation}</span></td>
+                              <td className="px-3 py-1.5 text-center font-black"><div className={p.constClr}>{p.constLabel}</div></td>
+                              <td className="px-3 py-1.5 text-center"><span className={`status-badge px-3 py-0.5 rounded-full text-[9px] uppercase shadow-sm ${p.recColor}`}>{p.recommendation}</span></td>
                             </tr>
                           ))}
                         </tbody>
@@ -1181,8 +1321,8 @@ export default function App() {
               )}
 
               {activeTab === 'purchases' && (
-                <div className="space-y-6 animate-in slide-in-from-left-4 font-bold">
-                    <div className={`p-6 rounded-2xl border-2 shadow-sm flex flex-col md:flex-row justify-between items-center gap-6 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+                <div className="space-y-3 animate-in slide-in-from-left-4 font-bold">
+                    <div className={`px-4 py-3 rounded-2xl border-2 shadow-sm flex flex-col md:flex-row justify-between items-center gap-4 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
                       <div className="flex flex-wrap items-center gap-6">
                         <h3 className="text-xl font-black italic uppercase text-orange-500 flex items-center gap-2"><ShoppingCart size={24} /> Compras China</h3>
                         <div className="flex items-center gap-2 border-l pl-6 border-slate-200 dark:border-slate-700">
@@ -1203,26 +1343,26 @@ export default function App() {
                     </div>
 
                     <div className={`rounded-2xl border-2 shadow-xl overflow-hidden font-black ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
-                      <div className="overflow-x-auto font-black custom-scrollbar">
+                      <div className="overflow-auto max-h-[calc(100vh-190px)] font-black custom-scrollbar">
                         <table className="w-full text-sm border-collapse font-black">
-                          <thead className="uppercase text-[10px] font-black table-header-dark text-white">
+                          <thead className="uppercase text-[10px] font-black table-header-dark text-white sticky top-0 z-30">
                             <tr className="border-b border-slate-700">
-                              <th className="p-4 text-left bg-[#0f172a] text-blue-400 sticky left-0 z-20 font-black min-w-[200px] high-contrast-text">Modelo / Descrição:</th>
+                              <th className="px-3 py-2 text-left bg-[#0f172a] text-blue-400 sticky left-0 z-20 font-black min-w-[200px] high-contrast-text">Modelo / Descrição:</th>
                               {purchaseOrdersInView.map(o => (
-                                <th className={`p-4 text-center text-white border-l border-orange-700 group relative min-w-[140px] font-black ${o.isGhost ? 'bg-slate-700 opacity-60' : 'bg-orange-600'}`} key={o.id}>
-                                  <input className="w-full bg-transparent text-center outline-none font-black text-lg high-contrast-text" value={o.order_num || ''} onChange={e => updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'purchaseOrders', o.id), {order_num: e.target.value})} />
+                                <th className={`px-2 py-1.5 text-center text-white border-l border-orange-700 group relative min-w-[110px] font-black ${o.isGhost ? 'bg-slate-600' : 'bg-orange-600'}`} key={o.id}>
+                                  <input key={`n-${o.order_num}`} className="w-full bg-transparent text-center outline-none font-black text-base high-contrast-text" defaultValue={o.order_num || ''} onBlur={e => { if (e.target.value !== (o.order_num || '')) updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'purchaseOrders', o.id), {order_num: e.target.value}); }} />
                                   <button onClick={() => toggleOrderGhost(o.id, o.isGhost)} className={`absolute top-1 left-2 transition-opacity ${o.isGhost ? 'opacity-100 text-yellow-400' : 'opacity-0 group-hover:opacity-100 text-white'}`} title="Tornar Fantasma"><Ghost size={12} /></button>
                                   <button onClick={() => { setOrderToDelete(o); setIsOrderDeleteModalOpen(true); }} className="opacity-0 group-hover:opacity-100 absolute top-1 right-1 transition-opacity"><Trash2 size={12} /></button>
                                 </th>
                               ))}
-                              <th rowSpan={4} className="p-4 text-center text-white border-l-2 border-slate-700 bg-[#0f172a] high-contrast-text">TOTAL</th>
+                              <th rowSpan={5} className="px-3 py-2 text-center text-white border-l-2 border-slate-700 bg-[#0f172a] high-contrast-text">TOTAL</th>
                             </tr>
-                            {['order_date', 'arrival_date', 'invoice'].map((f) => (
+                            {['order_date', 'arrival_date', 'invoice', 'usd_rate'].map((f) => (
                               <tr key={f} className="border-b border-slate-700">
-                                <th className={`p-3 text-left font-black sticky left-0 z-20 uppercase tracking-tighter bg-[#0f172a] text-white/80 high-contrast-text`}>{f === 'order_date' ? 'PEDIDO' : f === 'arrival_date' ? 'CHEGADA' : 'NF'}</th>
+                                <th className={`px-3 py-1 text-left font-black sticky left-0 z-20 uppercase tracking-tighter bg-[#0f172a] text-white/80 high-contrast-text`}>{f === 'order_date' ? 'PEDIDO' : f === 'arrival_date' ? 'CHEGADA' : f === 'usd_rate' ? 'COTAÇÃO US$' : 'NF'}</th>
                                 {purchaseOrdersInView.map(o => (
-                                  <th key={o.id} className={`p-2 border-l border-slate-700 font-black ${o.isGhost ? 'bg-slate-700/60 opacity-60' : 'bg-slate-800/40'}`}>
-                                    <input type={f.includes('date') ? 'date' : 'text'} className="w-full bg-transparent text-center font-black text-[10px] text-white uppercase outline-none high-contrast-text" value={o[f] || ''} onChange={e => updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'purchaseOrders', o.id), {[f]: e.target.value})} />
+                                  <th key={o.id} className={`px-1 py-1 border-l border-slate-700 font-black ${o.isGhost ? 'bg-slate-700' : 'bg-slate-800'}`}>
+                                    <input key={`${f}-${o[f] || ''}`} type={f.includes('date') ? 'date' : 'text'} placeholder={f === 'usd_rate' ? 'ex.: 5,45' : ''} className="w-full bg-transparent text-center font-black text-[10px] text-white uppercase outline-none high-contrast-text placeholder:text-white/30" defaultValue={o[f] || ''} onBlur={e => { if (e.target.value !== (o[f] || '')) updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'purchaseOrders', o.id), {[f]: e.target.value}); }} />
                                   </th>
                                 ))}
                               </tr>
@@ -1231,16 +1371,16 @@ export default function App() {
                           <tbody className={`divide-y-2 ${isDark ? 'divide-slate-800' : 'divide-slate-200'}`}>
                             {dashboardFilteredData.map(p => (
                               <tr key={p.id} className="hover:bg-blue-500/5 transition-colors font-black table-row-hover">
-                                <td className={`p-4 sticky left-0 z-10 border-r-2 border-l-4 font-black ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`} style={{ borderLeftColor: p.groupInfo.color }}>
-                                    <div>{p.cod}</div>
-                                    <div className="text-[9px] text-slate-500 uppercase font-bold">{p.desc}</div>
+                                <td className={`px-3 py-1 sticky left-0 z-10 border-r-2 border-l-4 font-black ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`} style={{ borderLeftColor: p.groupInfo.color }}>
+                                    <div className="leading-tight">{p.cod}</div>
+                                    <div className="text-[9px] text-slate-500 uppercase font-bold leading-tight truncate max-w-[220px]">{p.desc}</div>
                                 </td>
                                 {purchaseOrdersInView.map(o => (
-                                  <td key={o.id} className={`p-2 border-l border-slate-200/10 text-center font-black ${o.isGhost ? 'opacity-40 bg-slate-200/50 dark:bg-slate-800/50' : ''}`}>
-                                    <input type="number" min="0" value={p?.purchases_map?.[o.id] || 0} onChange={(e) => updatePurchaseQty(p.id, o.id, e.target.value)} className="w-16 text-center rounded-lg border-2 font-black text-blue-600 outline-none theme-select" />
+                                  <td key={o.id} className={`px-1 py-1 border-l border-slate-200/10 text-center font-black ${o.isGhost ? 'opacity-40 bg-slate-200/50 dark:bg-slate-800/50' : ''}`}>
+                                    <input key={`q-${p?.purchases_map?.[o.id] || 0}`} type="number" min="0" defaultValue={p?.purchases_map?.[o.id] || 0} onBlur={(e) => { if ((parseInt(e.target.value) || 0) !== (parseInt(p?.purchases_map?.[o.id]) || 0)) updatePurchaseQty(p.id, o.id, e.target.value); }} className="w-16 py-0.5 text-center rounded-md border font-black text-blue-600 outline-none theme-select" />
                                   </td>
                                 ))}
-                                <td className={`p-4 text-center font-black ${isDark ? 'bg-slate-800 text-blue-400' : 'bg-blue-50 text-blue-900'}`}>{p.totalPurchases}</td>
+                                <td className={`px-3 py-1 text-center font-black ${isDark ? 'bg-slate-800 text-blue-400' : 'bg-blue-50 text-blue-900'}`}>{p.totalPurchases}</td>
                               </tr>
                             ))}
                           </tbody>
@@ -1251,8 +1391,8 @@ export default function App() {
               )}
 
               {activeTab === 'sales' && (
-                 <div className="space-y-6 animate-in slide-in-from-bottom-4 duration-300 font-bold">
-                   <div className={`p-6 rounded-2xl border-2 shadow-sm space-y-6 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+                 <div className="space-y-3 animate-in slide-in-from-bottom-4 duration-300 font-bold">
+                   <div className={`px-4 py-3 rounded-2xl border-2 shadow-sm ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
                      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                        <div className="flex flex-wrap items-center gap-4">
                          <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
@@ -1282,20 +1422,20 @@ export default function App() {
                    </div>
                    
                    <div className={`rounded-2xl border-2 shadow-xl overflow-hidden font-black ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
-                     <div className="overflow-x-auto font-black custom-scrollbar">
+                     <div className="overflow-auto max-h-[calc(100vh-170px)] font-black custom-scrollbar">
                        <table className="w-full text-sm border-collapse font-black">
-                         <thead className="uppercase text-[10px] font-black table-header-dark text-white sticky top-0 z-10">
+                         <thead className="uppercase text-[10px] font-black table-header-dark text-white sticky top-0 z-30">
                            <tr>
-                             <th className="p-5 text-left sticky left-0 z-20 bg-[#0f172a] border-r border-slate-700 min-w-[180px] high-contrast-text">Modelo / Descrição</th>
+                             <th className="px-3 py-2 text-left sticky left-0 z-20 bg-[#0f172a] border-r border-slate-700 min-w-[180px] high-contrast-text">Modelo / Descrição</th>
                              {displayedPeriodsInSalesTable.map(p => (
-                               <th key={p.id} className={`p-4 text-center text-white border-l border-slate-700 group relative whitespace-nowrap min-w-[100px] ${p.isGhost ? 'bg-slate-700 opacity-60' : 'bg-[#0f172a]'}`}>
+                               <th key={p.id} className={`px-2 py-2 text-center text-white border-l border-slate-700 group relative whitespace-nowrap min-w-[76px] ${p.isGhost ? 'bg-slate-600' : 'bg-[#0f172a]'}`}>
                                   <span className="high-contrast-text">{MONTH_NAMES[p.month]}/{String(p.year).slice(-2)}</span>
                                   <button onClick={() => togglePeriodGhost(p.id, p.isGhost)} className={`absolute top-1 left-2 transition-opacity ${p.isGhost ? 'opacity-100 text-yellow-400' : 'opacity-0 group-hover:opacity-100 text-white'}`} title="Tornar Fantasma"><Ghost size={12} /></button>
                                   <button onClick={() => { setPeriodToDelete(p); setIsPeriodDeleteModalOpen(true); }} className="ml-2 text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"><X size={10} /></button>
                                </th>
                              ))}
-                             <th className="p-5 text-center bg-orange-700 text-white border-l border-orange-800 uppercase high-contrast-text">Total</th>
-                             <th className="p-5 text-center bg-blue-700 text-white border-l border-blue-800 uppercase high-contrast-text">Saldo</th>
+                             <th className="px-3 py-2 text-center bg-orange-700 text-white border-l border-orange-800 uppercase high-contrast-text sticky right-[64px] z-20">Total</th>
+                             <th className="px-3 py-2 w-[64px] min-w-[64px] text-center bg-blue-700 sticky right-0 z-20 text-white border-l border-blue-800 uppercase high-contrast-text">Saldo</th>
                            </tr>
                          </thead>
                          <tbody className={`divide-y-2 ${isDark ? 'divide-slate-800' : 'divide-slate-200'}`}>
@@ -1307,17 +1447,17 @@ export default function App() {
 
                              return (
                                <tr key={p.id} className="hover:bg-blue-500/5 transition-colors font-black table-row-hover">
-                                 <td className={`p-4 font-black border-l-4 sticky left-0 z-10 border-r-2 ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`} style={{ borderLeftColor: p.groupInfo.color }}>
-                                    <div className="text-sm">{p.cod}</div>
-                                    <div className="text-[9px] text-slate-500 italic uppercase font-bold truncate max-w-[150px]">{p.desc}</div>
+                                 <td className={`px-3 py-1 font-black border-l-4 sticky left-0 z-10 border-r-2 ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`} style={{ borderLeftColor: p.groupInfo.color }}>
+                                    <div className="text-sm leading-tight">{p.cod}</div>
+                                    <div title={p.desc} className="text-[9px] text-slate-500 italic uppercase font-bold truncate max-w-[180px] leading-tight">{p.desc}</div>
                                  </td>
                                  {displayedPeriodsInSalesTable.map(dp => (
-                                   <td key={dp.id} className={`p-2 border-l border-slate-200/10 text-center ${dp.isGhost ? 'opacity-40 bg-slate-200/50 dark:bg-slate-800/50' : ''}`}>
-                                     <input type="number" min="0" defaultValue={p?.sales?.[dp.year]?.[dp.month] || 0} onBlur={(e) => updateMonthlySale(p.id, dp.year, dp.month, e.target.value)} className="w-16 text-center border-2 rounded-lg p-1.5 font-black outline-none focus:ring-1 focus:ring-orange-400 theme-select" />
+                                   <td key={dp.id} className={`px-1 py-1 border-l border-slate-200/10 text-center ${dp.isGhost ? 'opacity-40 bg-slate-200/50 dark:bg-slate-800/50' : ''}`}>
+                                     <input key={`s-${p?.sales?.[dp.year]?.[dp.month] || 0}`} type="number" min="0" defaultValue={p?.sales?.[dp.year]?.[dp.month] || 0} onBlur={(e) => { if ((parseInt(e.target.value) || 0) !== (parseInt(p?.sales?.[dp.year]?.[dp.month]) || 0)) updateMonthlySale(p.id, dp.year, dp.month, e.target.value); }} className="w-14 text-center border rounded-md py-0.5 font-black outline-none focus:ring-1 focus:ring-orange-400 theme-select" />
                                    </td>
                                  ))}
-                                 <td className={`p-4 text-center font-black ${isDark ? 'text-orange-400 bg-orange-500/5' : 'text-orange-700 bg-orange-50'}`}>{totalFilteredSales}</td>
-                                 <td className={`p-4 text-center font-black text-lg ${p.stock <= 5 ? 'text-red-500 animate-pulse' : isDark ? 'text-blue-400' : 'text-blue-600'}`}>{p.stock}</td>
+                                 <td className={`px-3 py-1 text-center font-black sticky right-[64px] ${isDark ? 'text-orange-400 bg-slate-900' : 'text-orange-700 bg-orange-50'}`}>{totalFilteredSales}</td>
+                                 <td className={`px-3 py-1 text-center font-black text-base sticky right-0 ${isDark ? 'bg-slate-900' : 'bg-white'} ${p.stock <= 5 ? 'text-red-500 animate-pulse' : isDark ? 'text-blue-400' : 'text-blue-600'}`}>{p.stock}</td>
                                </tr>
                              );
                            })}
@@ -1329,29 +1469,45 @@ export default function App() {
               )}
 
               {activeTab === 'products' && (
-                <div className="max-w-7xl mx-auto animate-in fade-in space-y-6 font-black">
-                  <div className={`rounded-2xl border-2 shadow-sm overflow-hidden font-black ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
-                    <table className="w-full text-left font-black border-collapse">
-                        <thead className="uppercase text-[10px] font-black table-header-dark text-white">
+                <div className="animate-in fade-in space-y-3 font-black">
+                  <div className={`rounded-2xl border-2 shadow-sm overflow-auto max-h-[calc(100vh-170px)] custom-scrollbar font-black ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+                    <table className="w-full text-left font-black border-collapse text-sm">
+                        <thead className="uppercase text-[10px] font-black table-header-dark text-white sticky top-0 z-10">
                             <tr>
-                                <th className="px-8 py-5 high-contrast-text">Item / Descrição</th>
+                                <th className="px-4 py-2.5 high-contrast-text">Item / Descrição</th>
+                                <th className="text-center high-contrast-text" title="Curva ABC pelas saídas dos últimos 12 meses: A = itens que somam 80% das saídas, B = os próximos 15%, C = o restante">ABC</th>
                                 <th className="text-center font-black high-contrast-text">Entradas</th>
                                 <th className="text-center font-black high-contrast-text">Saídas</th>
-                                <th className="high-contrast-text">Saldo</th>
-                                <th className="high-contrast-text">Situação Preditiva</th>
+                                <th className="text-center high-contrast-text">Saldo</th>
+                                <th className="text-center high-contrast-text" title="Média de saídas por mês nos últimos 6 meses lançados">Média/mês (6m)</th>
+                                <th className="text-center high-contrast-text" title="Quantos meses o saldo atual dura no ritmo dos últimos 6 meses">Cobertura</th>
+                                <th className="text-center high-contrast-text">Preço USD</th>
+                                <th className="text-center high-contrast-text" title="Saldo × último preço em dólar">Estoque em USD</th>
+                                <th className="text-center high-contrast-text">Situação</th>
                             </tr>
                         </thead>
                         <tbody className={`divide-y-2 ${isDark ? 'divide-slate-800' : 'divide-slate-200'}`}>
                             {dashboardFilteredData.map(p => (
                                 <tr key={p.id} className="hover:bg-blue-500/5 transition-colors font-black table-row-hover">
-                                    <td className={`px-8 py-6 border-l-4 font-black ${isDark ? 'text-slate-300' : 'text-slate-900'}`} style={{ borderLeftColor: p.groupInfo.color }}>
-                                        <div className={isDark ? 'text-white' : 'text-slate-900 text-lg'}>{p.cod}</div>
-                                        <span className="text-[10px] uppercase italic text-slate-500 font-bold">{p.desc}</span>
+                                    <td className={`px-4 py-1.5 border-l-4 font-black ${isDark ? 'text-slate-300' : 'text-slate-900'}`} style={{ borderLeftColor: p.groupInfo.color }}>
+                                        <span className={isDark ? 'text-white' : 'text-slate-900'}>{p.cod}</span>
+                                        <span className="ml-2 text-[10px] uppercase italic text-slate-500 font-bold">{p.desc}</span>
                                     </td>
-                                    <td className="px-8 py-6 text-center font-black text-blue-500 text-base">{p.totalPurchases}</td>
-                                    <td className="px-8 py-6 text-center font-black text-orange-500 text-base">- {p.totalSales}</td>
-                                    <td className={`px-8 py-6 text-2xl font-black ${p.stock < 15 ? 'text-red-500' : isDark ? 'text-white' : 'text-slate-900'}`}>{p.stock}</td>
-                                    <td className="px-8 py-6 font-black"><span className={`status-badge px-4 py-1.5 rounded-full text-[9px] uppercase shadow-sm ${p.recColor}`}>{p.recommendation}</span></td>
+                                    <td className="px-3 py-1.5 text-center"><span className="inline-block w-6 py-0.5 rounded-md text-[10px] text-white" style={{ background: curvaABC[p.id] === 'A' ? '#16a34a' : curvaABC[p.id] === 'B' ? '#3b82f6' : '#94a3b8' }}>{curvaABC[p.id]}</span></td>
+                                    <td className="px-3 py-1.5 text-center font-black"><span className="text-blue-500">{p.totalPurchases}</span></td>
+                                    <td className="px-3 py-1.5 text-center font-black"><span className="text-orange-500">- {p.totalSales}</span></td>
+                                    <td className={`px-3 py-1.5 text-center text-lg font-black ${p.stock < 15 ? 'text-red-500' : isDark ? 'text-white' : 'text-slate-900'}`}>{p.stock}</td>
+                                    {(() => {
+                                      const media = (p.s6m?.units || 0) / 6;
+                                      const cob = media > 0 ? p.stock / media : null;
+                                      return (<>
+                                        <td className="px-3 py-1.5 text-center text-slate-500">{media ? media.toFixed(1) : '—'}</td>
+                                        <td className="px-3 py-1.5 text-center whitespace-nowrap" title="Vermelho: menos de 4 meses (tempo aproximado entre pedir e chegar). Laranja: menos de 7 meses."><span style={{ color: cob === null ? '#94a3b8' : (p.stock <= 0 || cob < 4) ? '#ef4444' : cob < 7 ? '#f97316' : '#16a34a' }}>{cob === null ? 'sem giro' : p.stock <= 0 ? 'zerado' : `${cob.toFixed(1)} meses`}</span></td>
+                                        <td className="px-3 py-1.5 text-center"><span className="text-green-600">{p.price_usd ? fmtUSD(p.price_usd) : '—'}</span></td>
+                                        <td className="px-3 py-1.5 text-center">{p.price_usd && p.stock > 0 ? fmtUSD(p.price_usd * p.stock) : '—'}</td>
+                                      </>);
+                                    })()}
+                                    <td className="px-3 py-1.5 text-center font-black"><span className={`status-badge px-3 py-0.5 rounded-full text-[9px] uppercase shadow-sm ${p.recColor}`}>{p.recommendation}</span></td>
                                 </tr>
                             ))}
                         </tbody>
@@ -1360,10 +1516,14 @@ export default function App() {
                 </div>
               )}
 
+              {activeTab === 'import' && (
+                <Importar products={products} purchaseOrders={purchaseOrders} salesPeriods={salesPeriods} isDark={isDark} cotacao={cotacao} />
+              )}
+
               {activeTab === 'register' && (
-                <div className="space-y-8 animate-in fade-in font-bold">
-                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 font-black">
-                    <div className={`p-6 rounded-2xl border-2 shadow-sm space-y-4 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+                <div className="space-y-4 animate-in fade-in font-bold">
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 font-black">
+                    <div className={`p-4 rounded-2xl border-2 shadow-sm space-y-3 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
                         <h3 className="text-lg font-black flex items-center gap-2 italic text-orange-500"><Tag size={20} /> Novo Grupo</h3>
                         <input type="text" placeholder="Nome" className="w-full p-3 rounded-xl outline-none uppercase font-black border-2 theme-input" value={newGroupData.name} onChange={e => setNewGroupData({...newGroupData, name: e.target.value.toUpperCase()})} />
                         <div className="flex gap-2">
@@ -1371,19 +1531,21 @@ export default function App() {
                             <button onClick={handleSaveGroup} className="flex-1 bg-orange-600 text-white rounded-xl text-xs uppercase font-black hover:bg-orange-500 transition-all shadow-md border-2 border-transparent">Salvar</button>
                         </div>
                     </div>
-                    <div className={`lg:col-span-2 p-6 rounded-2xl border-2 shadow-sm ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+                    <div className={`lg:col-span-2 p-4 rounded-2xl border-2 shadow-sm ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
                         <h3 className="text-[10px] uppercase mb-4 font-black text-slate-500">Grupos Cadastrados</h3>
-                        <div className="flex flex-wrap gap-4">{groups.map(g => (<div key={g.id} className={`flex items-center gap-3 px-4 py-3 rounded-2xl border-2 group transition-all font-black theme-select`}><div className="w-4 h-4 rounded-full shadow-inner" style={{ backgroundColor: g.color }} /><span>{g.name}</span><div className="flex gap-2 ml-4"><button onClick={() => handleEditGroup(g)} className="text-blue-600"><Edit2 size={16}/></button><button onClick={() => { setGroupToDelete(g); setIsGroupDeleteModalOpen(true); }} className="text-red-500"><Trash2 size={16}/></button></div></div>))}</div>
+                        <div className="flex flex-wrap gap-2">{groups.map(g => (<div key={g.id} className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border-2 group transition-all font-black theme-select`}><div className="w-4 h-4 rounded-full shadow-inner" style={{ backgroundColor: g.color }} /><span>{g.name}</span><div className="flex gap-2 ml-4"><button onClick={() => handleEditGroup(g)} className="text-blue-600"><Edit2 size={16}/></button><button onClick={() => { setGroupToDelete(g); setIsGroupDeleteModalOpen(true); }} className="text-red-500"><Trash2 size={16}/></button></div></div>))}</div>
                     </div>
                   </div>
                   <div className={`rounded-2xl border-2 shadow-sm overflow-hidden ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
-                    <div className={`p-6 border-b-2 flex justify-between items-center ${isDark ? 'border-slate-800' : 'border-slate-200'}`}><h3 className="text-xl font-black uppercase italic text-orange-500">Catálogo (Arraste para Ordenar)</h3><button onClick={() => handleOpenProductModal()} className="bg-orange-500 text-white px-6 py-2.5 rounded-xl text-xs font-black shadow-lg uppercase flex items-center gap-2 hover:bg-orange-600 border-2 border-transparent high-contrast-text"><Plus size={18} /> Novo Produto</button></div>
+                    <div className={`px-4 py-3 border-b-2 flex justify-between items-center ${isDark ? 'border-slate-800' : 'border-slate-200'}`}><h3 className="text-lg font-black uppercase italic text-orange-500">Catálogo (Arraste para Ordenar)</h3><button onClick={() => handleOpenProductModal()} className="bg-orange-500 text-white px-6 py-2.5 rounded-xl text-xs font-black shadow-lg uppercase flex items-center gap-2 hover:bg-orange-600 border-2 border-transparent high-contrast-text"><Plus size={18} /> Novo Produto</button></div>
                     <table className="w-full text-left font-black border-collapse">
                         <thead className="uppercase text-[10px] font-black table-header-dark text-white">
                             <tr>
-                                <th className="p-5 high-contrast-text w-12 text-center">#</th>
-                                <th className="p-5 high-contrast-text">Cód</th>
+                                <th className="px-3 py-2.5 high-contrast-text w-10 text-center">#</th>
+                                <th className="px-3 py-2.5 high-contrast-text">Cód</th>
                                 <th className="high-contrast-text">Descrição</th>
+                                <th className="high-contrast-text">Nome no fornecedor</th>
+                                <th className="text-center high-contrast-text">Preço USD</th>
                                 <th className="text-center high-contrast-text">Grupo</th>
                                 <th className="text-center high-contrast-text">Ações</th>
                             </tr>
@@ -1398,16 +1560,18 @@ export default function App() {
                                   onDrop={() => onDrop(idx)}
                                   className="hover:bg-blue-500/5 transition-colors font-black drag-row"
                                 >
-                                    <td className="p-4 text-slate-400 text-center"><GripVertical size={16} /></td>
-                                    <td className={`p-6 border-l-4 font-black ${isDark ? 'text-slate-300' : 'text-slate-900'}`} style={{ borderLeftColor: p.groupInfo.color }}>{p.cod}</td>
+                                    <td className="px-3 py-1 text-slate-400 text-center cursor-grab"><GripVertical size={14} /></td>
+                                    <td className={`px-3 py-1.5 border-l-4 font-black ${isDark ? 'text-slate-300' : 'text-slate-900'}`} style={{ borderLeftColor: p.groupInfo.color }}>{p.cod}</td>
                                     <td className={`font-black uppercase text-xs ${isDark ? 'text-slate-300' : 'text-slate-900'}`}>{p.desc}</td>
+                                    <td className="text-[10px] uppercase font-bold text-slate-500">{p.supplier_name || <span className="opacity-50 italic">automático</span>}</td>
+                                    <td className="text-center text-xs"><span className="text-green-600">{p.price_usd ? fmtUSD(p.price_usd) : '—'}</span></td>
                                     <td className="text-center font-bold">
-                                        <span className="px-3 py-1 rounded-lg text-[10px] uppercase border-2 font-black" style={{ color: p.groupInfo.color, borderColor: p.groupInfo.color + '40' }}>{p.groupInfo.name}</span>
+                                        <span className="px-2 py-0.5 rounded-md text-[10px] uppercase border-2 font-black" style={{ color: p.groupInfo.color, borderColor: p.groupInfo.color + '40' }}>{p.groupInfo.name}</span>
                                     </td>
                                     <td className="text-center font-black">
-                                        <div className="flex justify-center gap-4">
-                                            <button onClick={() => handleOpenProductModal(p)} className="p-2 text-blue-600"><Edit2 size={18}/></button>
-                                            <button onClick={() => { setProductToDelete(p); setIsDeleteModalOpen(true); }} className="p-2 text-red-500"><Trash2 size={18}/></button>
+                                        <div className="flex justify-center gap-2">
+                                            <button onClick={() => handleOpenProductModal(p)} className="p-1.5 text-blue-600"><Edit2 size={16}/></button>
+                                            <button onClick={() => { setProductToDelete(p); setIsDeleteModalOpen(true); }} className="p-1.5 text-red-500"><Trash2 size={16}/></button>
                                         </div>
                                     </td>
                                 </tr>
@@ -1419,6 +1583,7 @@ export default function App() {
               )}
             </div>
           </main>
+          <Chat isDark={isDark} ctx={{ produtos: processedDataList, lotes: purchaseOrders, periodos: sortedPeriods, prazo, abc: curvaABC, cotacao, faqExtra }} />
         </>
       )}
 
@@ -1468,7 +1633,7 @@ export default function App() {
                           <Info className="text-orange-500 shrink-0" size={24} />
                           <div className="text-[10px] font-black uppercase text-orange-600 dark:text-orange-400">
                             <p>A IA unificou o estoque atual e possíveis pedidos em trânsito dos {products.length} produtos do catálogo, baseando-se em todo o histórico.</p>
-                            <p className="mt-1">Projeção calculada: Simulação (+{simulateOrderMonthOffset}m) + Lead Time Viagem (4m) + Cobertura Segura (3m).</p>
+                            <p className="mt-1">Projeção calculada: Simulação (+{simulateOrderMonthOffset}m) + Prazo real China→chegada ({prazo.meses}m, mediana dos lotes: {prazo.recente} dias) + Cobertura Segura (3m).</p>
                             <p className="mt-1 text-red-500">Piso estratégico: Modelos estagnados mantêm mínimo fixo de 50 peças.</p>
                             {currentOrderList.suggestedDate && <p className="mt-2 text-xs text-red-500">Data limite para aprovar pedido sem ruptura: <span className="underline">{currentOrderList.suggestedDate}</span></p>}
                           </div>
@@ -1532,6 +1697,15 @@ export default function App() {
                               value={item.qty}
                               onChange={(e) => updateOrderListItem(idx, 'qty', e.target.value)}
                             />
+                            {(() => {
+                              const pr = products.find(p => p.id === item.productId)?.price_usd;
+                              const q = parseInt(item.qty) || 0;
+                              return (
+                                <span className={`w-28 text-right text-[10px] font-black ${pr ? 'text-green-600 dark:text-green-400' : 'text-slate-400'}`} title={pr ? `${fmtUSD(pr)} por peça` : 'Sem preço em USD cadastrado'}>
+                                  {pr ? fmtUSD(pr * (1 + (parseFloat(simReajuste) || 0) / 100) * q) : 'sem preço'}
+                                </span>
+                              );
+                            })()}
                             <button onClick={() => removeOrderListItem(idx)} className="p-1.5 text-red-500 hover:bg-red-500/10 rounded-md transition-colors"><Trash2 size={14}/></button>
                           </div>
                         );
@@ -1548,6 +1722,41 @@ export default function App() {
                         <button onClick={addRowToOrderList} className={`w-full py-2 mt-1 rounded-lg border border-dashed uppercase text-[10px] transition-colors flex justify-center items-center gap-2 ${isDark ? 'border-slate-700 text-slate-500 hover:bg-slate-800 hover:text-white' : 'border-slate-300 text-slate-500 hover:bg-slate-100 hover:text-slate-900'}`}><Plus size={14}/> Adicionar Linha</button>
                       )}
                     </div>
+                    {(() => {
+                      const linhas = currentOrderList.items.filter(i => i.productId && parseInt(i.qty) > 0);
+                      const pecas = linhas.reduce((s, i) => s + (parseInt(i.qty) || 0), 0);
+                      const reaj = 1 + (parseFloat(simReajuste) || 0) / 100;
+                      const semPreco = linhas.filter(i => !products.find(p => p.id === i.productId)?.price_usd).length;
+                      const totalUSD = linhas.reduce((s, i) => s + (products.find(p => p.id === i.productId)?.price_usd || 0) * (parseInt(i.qty) || 0), 0);
+                      const totalUSDSim = totalUSD * reaj;
+                      const ultimoLote = [...purchaseOrders].filter(o => parseFloat(String(o.usd_rate || '').replace(',', '.')) > 0).sort((a, b) => String(b.order_date || '').localeCompare(String(a.order_date || '')))[0];
+                      const cotUltimo = ultimoLote ? parseFloat(String(ultimoLote.usd_rate).replace(',', '.')) : null;
+                      const cotSim = parseFloat(String(simCotacao).replace(',', '.')) || cotacao.valor;
+                      return (
+                        <div className={`mt-3 p-4 rounded-2xl border-2 shrink-0 grid grid-cols-2 md:grid-cols-5 gap-4 items-end ${isDark ? 'bg-slate-800/60 border-slate-700' : 'bg-green-50 border-green-200'}`}>
+                          <div>
+                            <p className="text-[9px] uppercase text-slate-500">Peças / total FOB</p>
+                            <p className="text-lg font-black">{pecas.toLocaleString('pt-BR')} · <span className="text-green-600 dark:text-green-400">{fmtUSD(totalUSDSim)}</span></p>
+                            {semPreco > 0 && <p className="text-[9px] text-orange-500 uppercase">{semPreco} item(ns) sem preço</p>}
+                          </div>
+                          <label className="text-[9px] uppercase text-slate-500 flex flex-col gap-1">Reajuste do fornecedor (%)
+                            <input type="number" step="0.5" value={simReajuste} onChange={e => setSimReajuste(e.target.value)} className="p-2 rounded-lg border-2 text-sm font-black theme-input w-full" />
+                          </label>
+                          <label className="text-[9px] uppercase text-slate-500 flex flex-col gap-1">Cotação para simular (R$)
+                            <input type="text" inputMode="decimal" placeholder={cotacao.valor ? cotacao.valor.toFixed(4) : ''} value={simCotacao} onChange={e => setSimCotacao(e.target.value)} className="p-2 rounded-lg border-2 text-sm font-black theme-input w-full" />
+                          </label>
+                          <div>
+                            <p className="text-[9px] uppercase text-slate-500">{simCotacao ? 'Na cotação simulada' : 'No dólar de agora'} ({cotSim ? fmtBRL(cotSim) : '—'})</p>
+                            <p className="text-lg font-black text-blue-600 dark:text-blue-400">{cotSim ? fmtBRL(totalUSDSim * cotSim) : '—'}</p>
+                          </div>
+                          <div>
+                            <p className="text-[9px] uppercase text-slate-500">{cotUltimo ? `No dólar do último lote (${ultimoLote.order_num}: ${fmtBRL(cotUltimo)})` : 'Último lote sem cotação'}</p>
+                            <p className="text-lg font-black">{cotUltimo ? fmtBRL(totalUSD * cotUltimo) : '—'}</p>
+                            {cotUltimo && cotSim && <p className={`text-[10px] font-black ${totalUSDSim * cotSim > totalUSD * cotUltimo ? 'text-red-500' : 'text-green-600'}`}>{totalUSDSim * cotSim >= totalUSD * cotUltimo ? '+' : ''}{fmtBRL(totalUSDSim * cotSim - totalUSD * cotUltimo)} vs. último lote</p>}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
 
@@ -1668,6 +1877,11 @@ export default function App() {
             <div className="space-y-4 font-black">
               <input type="text" className="w-full p-4 rounded-xl outline-none font-black border-2 theme-input" value={newProductData.cod} onChange={e => setNewProductData({...newProductData, cod: e.target.value.toUpperCase()})} placeholder="Código" />
               <input type="text" className="w-full p-4 rounded-xl outline-none font-black border-2 theme-input" value={newProductData.desc} onChange={e => setNewProductData({...newProductData, desc: e.target.value.toUpperCase()})} placeholder="Descrição" />
+              <input type="text" className="w-full p-4 rounded-xl outline-none font-black border-2 theme-input" value={newProductData.supplier_name} onChange={e => setNewProductData({...newProductData, supplier_name: e.target.value.toUpperCase()})} placeholder="Nome no fornecedor (ex.: WMRV30-10-63B14)" />
+              <div className="relative">
+                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-green-600 text-sm">US$</span>
+                <input type="text" inputMode="decimal" className="w-full p-4 pl-14 rounded-xl outline-none font-black border-2 theme-input" value={newProductData.price_usd} onChange={e => setNewProductData({...newProductData, price_usd: e.target.value})} placeholder="Último preço unitário (USD)" />
+              </div>
               <select className="w-full p-4 rounded-xl outline-none font-black border-2 theme-select" value={newProductData.groupId} onChange={e => setNewProductData({...newProductData, groupId: e.target.value})}>{groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}</select>
               <div className="flex gap-4 mt-6"><button onClick={() => setIsProductModalOpen(false)} className={`flex-1 py-4 uppercase font-black ${isDark ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-slate-900'}`}>Cancelar</button><button onClick={handleSaveProduct} className="flex-1 py-4 bg-orange-600 text-white rounded-xl uppercase font-black shadow-lg border-2 border-transparent high-contrast-text">Salvar</button></div>
             </div>
@@ -1675,5 +1889,6 @@ export default function App() {
         </div>
       )}
     </div>
+    </>
   );
 }
