@@ -887,55 +887,89 @@ export default function App() {
     const printWindow = window.open('', '_blank');
     const dateStr = new Date().toLocaleDateString('pt-BR');
     const titleStr = currentOrderList.name || 'Pedido_Varivelox';
+    const esc = (t) => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const comPreco = itemsWithDetails.some(i => i.prod.price_usd);
+    const usdTxt = (v) => v ? v.toLocaleString('en-US', { style: 'currency', currency: 'USD' }) : '—';
+    const totalPecas = itemsWithDetails.reduce((s, i) => s + (parseInt(i.qty) || 0), 0);
+    const totalUSD = itemsWithDetails.reduce((s, i) => s + (i.prod.price_usd || 0) * (parseInt(i.qty) || 0), 0);
+    const comForn = itemsWithDetails.some(i => i.prod.supplier_name);
+    const nCols = 3 + (comForn ? 1 : 0) + (comPreco ? 2 : 0);
 
     const htmlContent = `
       <!DOCTYPE html>
-      <html>
+      <html lang="pt-BR">
       <head>
-        <title>${titleStr}</title>
+        <meta charset="utf-8">
+        <title>${esc(titleStr)}</title>
         <style>
-          body { font-family: Arial, sans-serif; padding: 40px; color: #111; line-height: 1.4; }
-          h1 { margin-bottom: 5px; font-size: 24px; text-transform: uppercase; }
-          .date { color: #666; font-size: 14px; margin-bottom: 30px; }
-          h2 { font-size: 18px; margin-bottom: 20px; border-bottom: 2px solid #000; padding-bottom: 5px;}
-          .group-header { background-color: #f4f4f5; padding: 8px 12px; margin-top: 20px; font-weight: bold; border-left: 4px solid #3b82f6; font-size: 14px; text-transform: uppercase;}
-          table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
-          th, td { padding: 8px 12px; border-bottom: 1px solid #e2e8f0; text-align: left; }
-          th { background-color: #f8fafc; font-weight: bold; color: #475569; text-transform: uppercase; font-size: 11px; }
-          .qty { font-weight: bold; text-align: center; width: 80px; font-size: 14px;}
-          .signature { margin-top: 80px; width: 300px; border-top: 1px solid #000; text-align: center; padding-top: 10px; margin-left: auto; margin-right: auto; font-weight: bold; text-transform: uppercase; font-size: 12px;}
+          @page { size: A4; margin: 12mm 12mm 14mm; }
+          * { box-sizing: border-box; }
+          body { font-family: Arial, Helvetica, sans-serif; color: #111; margin: 0; font-size: 10px; line-height: 1.25; }
+          .topo { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #f97316; padding-bottom: 6px; margin-bottom: 8px; }
+          .topo h1 { margin: 0; font-size: 15px; letter-spacing: .5px; }
+          .topo .lista { font-size: 11px; font-weight: bold; margin-top: 2px; }
+          .topo .meta { text-align: right; font-size: 9px; color: #555; }
+          .resumo { display: flex; gap: 18px; font-size: 9.5px; margin-bottom: 6px; color: #333; }
+          .resumo b { font-size: 11px; color: #111; }
+          table { width: 100%; border-collapse: collapse; }
+          thead th { background: #1f2937; color: #fff; font-size: 8.5px; text-transform: uppercase; padding: 4px 6px; text-align: left; }
+          td { padding: 2.5px 6px; border-bottom: 1px solid #e5e7eb; vertical-align: middle; }
+          tr.grupo td { background: #f3f4f6; font-weight: bold; font-size: 9px; text-transform: uppercase; border-left: 3px solid #f97316; padding: 3px 6px; }
+          tr { page-break-inside: avoid; }
+          .cod { font-weight: bold; white-space: nowrap; width: 46px; }
+          .forn { color: #555; font-size: 9px; }
+          .num { text-align: right; white-space: nowrap; }
+          .qty { text-align: center; font-weight: bold; font-size: 11px; width: 52px; }
+          tfoot td { border-top: 2px solid #111; border-bottom: none; font-weight: bold; padding-top: 4px; }
+          .assinaturas { display: flex; gap: 40px; margin-top: 28px; }
+          .assinaturas div { flex: 1; border-top: 1px solid #111; text-align: center; padding-top: 3px; font-size: 9px; text-transform: uppercase; }
+          .rodape { margin-top: 8px; font-size: 8px; color: #777; }
         </style>
       </head>
       <body>
-        <h1>Pedido Varivelox</h1>
-        <div class="date">Data de Emissão: ${dateStr}</div>
-        <h2>Lista: ${titleStr}</h2>
-        
-        ${Object.entries(grouped).map(([groupName, items]) => `
-          <div class="group-header">${groupName}</div>
-          <table>
-            <thead>
-              <tr>
-                <th>Cód</th>
-                <th>Descrição do Produto</th>
-                <th class="qty">Quantidade</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${items.sort((a,b) => (a.prod.sortOrder || 0) - (b.prod.sortOrder || 0)).map(item => `
-                <tr>
-                  <td style="font-weight: bold;">${item.prod.cod}</td>
-                  <td>${item.prod.desc}</td>
-                  <td class="qty">${item.qty}</td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
-        `).join('')}
-
-        <div class="signature">
-          Responsável
+        <div class="topo">
+          <div>
+            <h1>PEDIDO VARIVELOX</h1>
+            <div class="lista">Lista: ${esc(titleStr)}</div>
+          </div>
+          <div class="meta">Emissão: ${dateStr}${currentOrderList.suggestedDate ? `<br>Pedir até: ${esc(currentOrderList.suggestedDate)}` : ''}</div>
         </div>
+        <div class="resumo">
+          <span>Itens: <b>${itemsWithDetails.length}</b></span>
+          <span>Peças: <b>${totalPecas.toLocaleString('pt-BR')}</b></span>
+          ${comPreco ? `<span>Total FOB (último preço): <b>${usdTxt(totalUSD)}</b></span>` : ''}
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Cód</th><th>Descrição</th>${comForn ? '<th>Nome no fornecedor</th>' : ''}
+              <th style="text-align:center">Qtd</th>
+              ${comPreco ? '<th style="text-align:right">US$ unit.</th><th style="text-align:right">US$ total</th>' : ''}
+            </tr>
+          </thead>
+          <tbody>
+            ${Object.entries(grouped).map(([groupName, items]) => `
+              <tr class="grupo"><td colspan="${nCols}">${esc(groupName)} · ${items.reduce((s, i) => s + (parseInt(i.qty) || 0), 0)} pç</td></tr>
+              ${items.sort((a, b) => (a.prod.sortOrder || 0) - (b.prod.sortOrder || 0)).map(item => `
+                <tr>
+                  <td class="cod">${esc(item.prod.cod)}</td>
+                  <td>${esc(item.prod.desc)}</td>
+                  ${comForn ? `<td class="forn">${esc(item.prod.supplier_name || '')}</td>` : ''}
+                  <td class="qty">${parseInt(item.qty) || 0}</td>
+                  ${comPreco ? `<td class="num">${usdTxt(item.prod.price_usd)}</td><td class="num">${item.prod.price_usd ? usdTxt(item.prod.price_usd * (parseInt(item.qty) || 0)) : '—'}</td>` : ''}
+                </tr>`).join('')}
+            `).join('')}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colspan="${comForn ? 3 : 2}">TOTAL</td>
+              <td class="qty">${totalPecas.toLocaleString('pt-BR')}</td>
+              ${comPreco ? `<td></td><td class="num">${usdTxt(totalUSD)}</td>` : ''}
+            </tr>
+          </tfoot>
+        </table>
+        <div class="assinaturas"><div>Responsável</div><div>Aprovação</div></div>
+        <div class="rodape">Gerado pelo VX Import em ${new Date().toLocaleString('pt-BR')}.${comPreco ? ' Valores em US$ pelo último preço de cada item; sem reajuste.' : ''}</div>
       </body>
       </html>
     `;
