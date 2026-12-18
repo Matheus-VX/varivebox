@@ -107,7 +107,7 @@ export default function App() {
   const [faqExtra, setFaqExtra] = useState([]);
   
   // Dashboard Filters
-  const [dashFilterYear, setDashFilterYear] = useState(CURRENT_YEAR);
+  const [dashFilterYear, setDashFilterYear] = useState('Todos'); // Visão Geral abre em "Ver Tudo (Histórico)"
   const [dashFilterGroup, setDashFilterGroup] = useState('Todos');
   const [dashFilterModel, setDashFilterModel] = useState('Todos');
   const [dashFilterMode, setDashFilterMode] = useState('year'); 
