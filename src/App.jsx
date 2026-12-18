@@ -500,7 +500,22 @@ export default function App() {
     }).filter(r => r.cob !== null).sort((a, b) => a.dias - b.dias);
   }, [dashboardFilteredData, purchaseOrders, prazo]);
 
-  const valorEstoqueUSD = useMemo(() => dashboardFilteredData.reduce((s, p) => s + (p.price_usd && p.stock > 0 ? p.price_usd * p.stock : 0), 0), [dashboardFilteredData]);
+  // Preço médio por grupo: itens da mesma linha (ex.: toda a WMRV30) costumam ter o mesmo preço.
+  // Usado SÓ para estimar o valor do estoque de itens que ainda não têm preço próprio. Não é gravado.
+  const precoGrupo = useMemo(() => {
+    const acc = {};
+    processedDataList.forEach(p => { if (p.price_usd > 0) { (acc[p.groupId] ||= []).push(p.price_usd); } });
+    return Object.fromEntries(Object.entries(acc).map(([g, l]) => [g, l.reduce((a, b) => a + b, 0) / l.length]));
+  }, [processedDataList]);
+  const precoDe = (p) => p.price_usd > 0 ? { v: p.price_usd, est: false } : precoGrupo[p.groupId] ? { v: precoGrupo[p.groupId], est: true } : null;
+  const valorEstoque = useMemo(() => dashboardFilteredData.reduce((acc, p) => {
+    const pr = precoDe(p);
+    if (!pr || p.stock <= 0) return acc;
+    acc.total += pr.v * p.stock;
+    if (pr.est) { acc.estimado += pr.v * p.stock; acc.itensEst++; } else acc.real += pr.v * p.stock;
+    return acc;
+  }, { total: 0, real: 0, estimado: 0, itensEst: 0 }), [dashboardFilteredData, precoGrupo]);
+  const valorEstoqueUSD = valorEstoque.total;
   const pecasTransito = reposicao.reduce((s, r) => s + r.transito, 0);
 
   // Encontrar onde inicia a previsão "longe" (> 3 meses) para pintar de vermelho no gráfico
@@ -1281,6 +1296,7 @@ export default function App() {
                         <p className="text-[10px] uppercase font-black text-slate-500">Estoque em dólar</p>
                         <p className="text-xl font-black text-green-600">{valorEstoqueUSD ? fmtUSD(valorEstoqueUSD) : '—'}</p>
                         <p className="text-[10px] font-bold text-slate-500 uppercase">{valorEstoqueUSD && cotacao.valor ? `≈ ${fmtBRL(valorEstoqueUSD * cotacao.valor)} no dólar de hoje` : 'Entra ao importar Proformas'}</p>
+                        {valorEstoque.itensEst > 0 && <p className="text-[10px] font-bold text-slate-400 italic" title="Itens sem preço próprio usam a média do seu grupo (ex.: toda a linha WMRV30 costuma ter o mesmo preço)">{fmtUSD(valorEstoque.estimado)} estimado pela média do grupo ({valorEstoque.itensEst} itens)</p>}
                       </div>
                     </div>
                     <div className={`lg:col-span-3 rounded-2xl border-2 overflow-hidden flex flex-col ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
@@ -1515,8 +1531,8 @@ export default function App() {
                                 <th className="text-center high-contrast-text">Saldo</th>
                                 <th className="text-center high-contrast-text" title="Média de saídas por mês nos últimos 6 meses lançados">Média/mês (6m)</th>
                                 <th className="text-center high-contrast-text" title="Quantos meses o saldo atual dura no ritmo dos últimos 6 meses">Cobertura</th>
-                                <th className="text-center high-contrast-text">Preço USD</th>
-                                <th className="text-center high-contrast-text" title="Saldo × último preço em dólar">Estoque em USD</th>
+                                <th className="text-center high-contrast-text" title="Último preço do item. Com ~ e em cinza: estimado pela média do grupo, quando o item ainda não tem preço">Preço USD</th>
+                                <th className="text-center high-contrast-text" title="Saldo × preço em dólar (com ~: pelo preço estimado)">Estoque em USD</th>
                                 <th className="text-center high-contrast-text">Situação</th>
                             </tr>
                         </thead>
@@ -1537,8 +1553,10 @@ export default function App() {
                                       return (<>
                                         <td className="px-3 py-1.5 text-center text-slate-500">{media ? media.toFixed(1) : '—'}</td>
                                         <td className="px-3 py-1.5 text-center whitespace-nowrap" title="Vermelho: menos de 4 meses (tempo aproximado entre pedir e chegar). Laranja: menos de 7 meses."><span style={{ color: cob === null ? '#94a3b8' : (p.stock <= 0 || cob < 4) ? '#ef4444' : cob < 7 ? '#f97316' : '#16a34a' }}>{cob === null ? 'sem giro' : p.stock <= 0 ? 'zerado' : `${cob.toFixed(1)} meses`}</span></td>
-                                        <td className="px-3 py-1.5 text-center"><span className="text-green-600">{p.price_usd ? fmtUSD(p.price_usd) : '—'}</span></td>
-                                        <td className="px-3 py-1.5 text-center">{p.price_usd && p.stock > 0 ? fmtUSD(p.price_usd * p.stock) : '—'}</td>
+                                        {(() => { const pr = precoDe(p); return (<>
+                                        <td className="px-3 py-1.5 text-center" title={pr?.est ? `Estimado: média do grupo ${p.groupInfo.name} (o item ainda não tem preço próprio)` : ''}>{pr ? <span className={pr.est ? 'italic text-slate-400' : 'text-green-600'}>{pr.est ? '~' : ''}{fmtUSD(pr.v)}</span> : '—'}</td>
+                                        <td className="px-3 py-1.5 text-center">{pr && p.stock > 0 ? <span className={pr.est ? 'italic text-slate-400' : ''}>{pr.est ? '~' : ''}{fmtUSD(pr.v * p.stock)}</span> : '—'}</td>
+                                        </>); })()}
                                       </>);
                                     })()}
                                     <td className="px-3 py-1.5 text-center font-black"><span className={`status-badge px-3 py-0.5 rounded-full text-[9px] uppercase shadow-sm ${p.recColor}`}>{p.recommendation}</span></td>
@@ -1617,7 +1635,7 @@ export default function App() {
               )}
             </div>
           </main>
-          <Chat isDark={isDark} ctx={{ produtos: processedDataList, lotes: purchaseOrders, periodos: sortedPeriods, prazo, abc: curvaABC, cotacao, faqExtra }} />
+          <Chat isDark={isDark} ctx={{ produtos: processedDataList, lotes: purchaseOrders, periodos: sortedPeriods, prazo, abc: curvaABC, cotacao, faqExtra, precoGrupo }} />
         </>
       )}
 

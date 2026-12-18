@@ -113,7 +113,10 @@ function respostaProduto(p, q, ctx, mesInfo) {
   }
   if (tem(q, 'preco', 'custo', 'usd', 'dolar', 'quanto custa', 'valor')) {
     const hist = lotes.filter(o => p.price_history?.[o.id] != null).sort((a, b) => String(a.order_date).localeCompare(String(b.order_date)));
-    if (!p.price_usd) return { texto: `${nome} ainda **não tem preço em dólar** cadastrado. Ele entra ao importar uma Proforma ou pode ser digitado em Cadastrar Itens.` };
+    if (!p.price_usd) {
+      const est = ctx.precoGrupo?.[p.groupId];
+      return { texto: `${nome} ainda **não tem preço próprio em dólar**.${est ? ` Pela média do grupo ${p.groupInfo?.name || ''}, fica em cerca de **${usd(est)}** (estimado: itens da mesma linha costumam ter o mesmo preço).` : ''} O preço real entra ao importar uma Proforma ou pode ser digitado em Cadastrar Itens.` };
+    }
     const brlHoje = ctx.cotacao?.valor ? ` ≈ ${brl(p.price_usd * ctx.cotacao.valor)} no dólar de hoje` : '';
     return { texto: `${nome}: último preço **${usd(p.price_usd)}** por peça (FOB)${brlHoje}.`, tabela: hist.length ? { cab: ['Lote', 'Data', 'Preço US$'], linhas: hist.map(o => [o.order_num, dataBR(o.order_date), usd(p.price_history[o.id])]) } : null };
   }
@@ -173,7 +176,7 @@ export function responder(pergunta, ctx) {
   }
 
   // perguntas gerais com dados
-  if (tem(q, 'dolar', 'cotacao') && !tem(q, 'lote')) {
+  if (tem(q, 'dolar', 'cotacao') && !tem(q, 'lote', 'estoque')) {
     return ctx.cotacao?.valor ? { texto: `Dólar comercial agora: **${brl(ctx.cotacao.valor)}**${ctx.cotacao.variacao != null ? ` (${ctx.cotacao.variacao >= 0 ? '+' : ''}${ctx.cotacao.variacao.toFixed(2)}% hoje)` : ''}. Fonte: ${ctx.cotacao.fonte}.` } : { texto: 'Não consegui buscar a cotação agora (sem internet?).' };
   }
   if (tem(q, 'prazo', 'lead time', 'demora', 'tempo de chegada', 'quanto tempo')) {
@@ -207,10 +210,12 @@ export function responder(pergunta, ctx) {
     const total = produtos.reduce((s, p) => s + ps.reduce((t, x) => t + venda(p, x.year, x.month), 0), 0);
     return { texto: `Total de saídas dos importados em ${mesInfo.mes != null ? `${MESES_UP[mesInfo.mes]}/${mesInfo.ano}` : mesInfo.ano}: **${total.toLocaleString('pt-BR')} peças**.` };
   }
-  if (tem(q, 'estoque total', 'quanto tem em estoque', 'estoque geral', 'saldo total')) {
+  if (tem(q, 'estoque total', 'quanto tem em estoque', 'estoque geral', 'saldo total', 'quanto vale', 'valor do estoque', 'valor em estoque', 'estoque em dolar')) {
     const tot = produtos.reduce((s, p) => s + Math.max(0, p.stock), 0);
-    const val = produtos.reduce((s, p) => s + (p.price_usd && p.stock > 0 ? p.price_usd * p.stock : 0), 0);
-    return { texto: `Estoque total dos importados: **${tot.toLocaleString('pt-BR')} peças**${val ? `, cerca de **${usd(val)}**${ctx.cotacao?.valor ? ` (≈ ${brl(val * ctx.cotacao.valor)})` : ''} pelos últimos preços` : ''}.` };
+    let real = 0, est = 0;
+    produtos.forEach(p => { if (p.stock <= 0) return; if (p.price_usd) real += p.price_usd * p.stock; else if (ctx.precoGrupo?.[p.groupId]) est += ctx.precoGrupo[p.groupId] * p.stock; });
+    const val = real + est;
+    return { texto: `Estoque total dos importados: **${tot.toLocaleString('pt-BR')} peças**${val ? `, cerca de **${usd(val)}**${ctx.cotacao?.valor ? ` (≈ ${brl(val * ctx.cotacao.valor)})` : ''}` : ''}.${est ? ` Desse valor, ${usd(est)} é **estimado** pela média do grupo (itens que ainda não têm preço próprio).` : ''}` };
   }
 
   const f = melhorFAQ(pergunta, base);
