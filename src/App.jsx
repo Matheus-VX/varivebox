@@ -1489,12 +1489,12 @@ export default function App() {
                        <table className="w-full text-sm border-collapse font-black">
                          <thead className="uppercase text-[10px] font-black table-header-dark text-white sticky top-0 z-30">
                            <tr>
-                             <th className="px-2 py-2 text-left sticky left-0 z-20 bg-[#0f172a] border-r border-slate-700 min-w-[150px] high-contrast-text">Modelo / Descrição</th>
+                             <th className="px-2 py-2 text-left sticky left-0 z-20 bg-[#0f172a] border-r border-slate-700 min-w-[250px] high-contrast-text">Modelo / Descrição</th>
                              {displayedPeriodsInSalesTable.map(p => (
-                               <th key={p.id} className={`px-1 py-2 text-center text-white border-l border-slate-700 group relative whitespace-nowrap min-w-[54px] ${p.isGhost ? 'bg-slate-600' : 'bg-[#0f172a]'}`}>
+                               <th key={p.id} className={`px-0 py-2 text-[9px] text-center text-white border-l border-slate-700 group relative whitespace-nowrap w-[46px] min-w-[46px] ${p.isGhost ? 'bg-slate-600' : 'bg-[#0f172a]'}`}>
                                   <span className="high-contrast-text">{MONTH_NAMES[p.month]}/{String(p.year).slice(-2)}</span>
-                                  <button onClick={() => togglePeriodGhost(p.id, p.isGhost)} className={`absolute top-1 left-2 transition-opacity ${p.isGhost ? 'opacity-100 text-yellow-400' : 'opacity-0 group-hover:opacity-100 text-white'}`} title="Tornar Fantasma"><Ghost size={12} /></button>
-                                  <button onClick={() => { setPeriodToDelete(p); setIsPeriodDeleteModalOpen(true); }} className="ml-2 text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"><X size={10} /></button>
+                                  <button onClick={() => togglePeriodGhost(p.id, p.isGhost)} className={`absolute top-0.5 left-0.5 transition-opacity ${p.isGhost ? 'opacity-100 text-yellow-400' : 'opacity-0 group-hover:opacity-100 text-white'}`} title="Tornar Fantasma"><Ghost size={12} /></button>
+                                  <button onClick={() => { setPeriodToDelete(p); setIsPeriodDeleteModalOpen(true); }} className="absolute top-0.5 right-0.5 text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"><X size={10} /></button>
                                </th>
                              ))}
                              <th className="px-3 py-2 text-center bg-orange-700 text-white border-l border-orange-800 uppercase high-contrast-text sticky right-[64px] z-20">Total</th>
@@ -1512,11 +1512,11 @@ export default function App() {
                                <tr key={p.id} className="hover:bg-blue-500/5 transition-colors font-black table-row-hover">
                                  <td className={`px-3 py-1 font-black border-l-4 sticky left-0 z-10 border-r-2 ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`} style={{ borderLeftColor: p.groupInfo.color }}>
                                     <div className="text-sm leading-tight">{p.cod}</div>
-                                    <div title={p.desc} className="text-[9px] text-slate-500 italic uppercase font-bold truncate max-w-[150px] leading-tight">{p.desc}</div>
+                                    <div title={p.desc} className="text-[9px] text-slate-500 italic uppercase font-bold whitespace-nowrap leading-tight">{p.desc}</div>
                                  </td>
                                  {displayedPeriodsInSalesTable.map(dp => (
-                                   <td key={dp.id} className={`px-1 py-1 border-l border-slate-200/10 text-center ${dp.isGhost ? 'opacity-40 bg-slate-200/50 dark:bg-slate-800/50' : ''}`}>
-                                     <input key={`s-${p?.sales?.[dp.year]?.[dp.month] || 0}`} type="number" min="0" defaultValue={p?.sales?.[dp.year]?.[dp.month] || 0} onBlur={(e) => { if ((parseInt(e.target.value) || 0) !== (parseInt(p?.sales?.[dp.year]?.[dp.month]) || 0)) updateMonthlySale(p.id, dp.year, dp.month, e.target.value); }} className="sem-setas w-11 text-center border rounded-md py-0.5 text-xs font-black outline-none focus:ring-1 focus:ring-orange-400 theme-select" />
+                                   <td key={dp.id} className={`px-0.5 py-1 border-l border-slate-200/10 text-center ${dp.isGhost ? 'opacity-40 bg-slate-200/50 dark:bg-slate-800/50' : ''}`}>
+                                     <input key={`s-${p?.sales?.[dp.year]?.[dp.month] || 0}`} type="number" min="0" defaultValue={p?.sales?.[dp.year]?.[dp.month] || 0} onBlur={(e) => { if ((parseInt(e.target.value) || 0) !== (parseInt(p?.sales?.[dp.year]?.[dp.month]) || 0)) updateMonthlySale(p.id, dp.year, dp.month, e.target.value); }} className="sem-setas w-10 text-center border rounded-md py-0.5 text-xs font-black outline-none focus:ring-1 focus:ring-orange-400 theme-select" />
                                    </td>
                                  ))}
                                  <td className={`px-3 py-1 text-center font-black sticky right-[64px] ${isDark ? 'text-orange-400 bg-slate-900' : 'text-orange-700 bg-orange-50'}`}>{totalFilteredSales}</td>
