@@ -8,6 +8,7 @@ import { fazerBackup, ultimoBackup } from './backup';
 import { useCotacaoDolar, fmtUSD, fmtBRL } from './cotacao';
 import Importar from './Importar';
 import Chat from './assistente/Chat';
+import Inicio, { EmDesenvolvimento } from './Inicio';
 
 import { 
   LayoutDashboard, Package, ShoppingCart, TrendingUp, AlertTriangle, 
@@ -16,7 +17,7 @@ import {
   Trash2, X, PlusSquare, Settings2, Tag, ArrowRightLeft, Loader2,
   AlertCircle, Zap, BarChart3, ListFilter, Activity, LineChart as LineChartIcon,
   TrendingDown, Star, Info, Eye, EyeOff, Lock, User, Rocket, LogOut, Sun, Moon,
-  GripVertical, Pin, Ghost, Sparkles, ListChecks, Play, ArchiveX, PlusCircle, Download, DollarSign, Upload, RefreshCw
+  GripVertical, Pin, Ghost, Sparkles, ListChecks, Play, ArchiveX, PlusCircle, Download, DollarSign, Upload, RefreshCw, House
 } from 'lucide-react';
 import { 
   Line, XAxis, YAxis, CartesianGrid, Tooltip, 
@@ -93,6 +94,7 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [modulo, setModulo] = useState('inicio'); // 'inicio' | 'importacao' | 'soma' | 'falcoa'
   
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -209,7 +211,7 @@ export default function App() {
   };
 
   const confirmLogout = async () => {
-    try { await signOut(auth); setEmail(''); setPassword(''); setIsLogoutModalOpen(false); } catch (err) { console.error(err); }
+    try { await signOut(auth); setModulo('inicio'); setEmail(''); setPassword(''); setIsLogoutModalOpen(false); } catch (err) { console.error(err); }
   };
 
   // --- SINCRONIZAÇÃO FIREBASE ---
@@ -1030,6 +1032,7 @@ export default function App() {
           text-shadow: 1px 1px 0px rgba(0,0,0,0.8), -0.5px -0.5px 0px rgba(0,0,0,0.8) !important;
         }
         h2, h3, p, span, td, th, label, input, select, button { text-shadow: 0.5px 0.5px 0px rgba(0,0,0,0.1); }
+        .sem-setas::-webkit-outer-spin-button, .sem-setas::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; } .sem-setas { -moz-appearance: textfield; }
         .theme-select { background-color: ${isDark ? '#1e293b' : '#ffffff'} !important; color: ${isDark ? '#ffffff' : '#0f172a'} !important; border-color: ${isDark ? '#334155' : '#cbd5e1'} !important; }
         .theme-input { background-color: ${isDark ? '#0f172a' : '#ffffff'} !important; color: ${isDark ? '#ffffff' : '#0f172a'} !important; border-color: ${isDark ? '#334155' : '#cbd5e1'} !important; }
         .table-header-dark { background-color: #0f172a !important; color: #ffffff !important; }
@@ -1056,8 +1059,8 @@ export default function App() {
           <div className={`max-w-md w-full space-y-8 p-10 rounded-3xl shadow-2xl border animate-in fade-in duration-500 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
             <div className="text-center">
               <div className="inline-flex p-4 bg-orange-500 text-white rounded-3xl mb-4 shadow-lg shadow-orange-500/20"><CargoShipIcon size={40} /></div>
-              <h2 className="text-3xl font-black uppercase italic tracking-tighter">VX Import</h2>
-              <p className="text-slate-400 text-sm mt-2 font-bold uppercase tracking-widest leading-tight">Painel de Acesso Seguro</p>
+              <h2 className="text-3xl font-black uppercase italic tracking-tighter">Compras Varivelox</h2>
+              <p className="text-slate-400 text-sm mt-2 font-bold uppercase tracking-widest leading-tight">Sistema de Compras · Acesso Seguro</p>
             </div>
             <form className="mt-8 space-y-6" onSubmit={handleLogin}>
               {loginError && <div className="p-4 bg-red-500/10 text-red-500 text-xs rounded-xl flex items-center gap-2 border border-red-500/20 animate-bounce"><AlertCircle size={16}/> {loginError}</div>}
@@ -1068,12 +1071,18 @@ export default function App() {
                   <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute inset-y-0 right-0 pr-4 flex items-center text-slate-400">{showPassword ? <EyeOff size={18}/> : <Eye size={18}/>}</button>
                 </div>
               </div>
-              <button type="submit" className="w-full flex justify-center py-4 rounded-2xl shadow-xl text-sm font-black text-white bg-orange-600 hover:bg-orange-500 active:scale-95 transition-all uppercase tracking-widest border-2 border-transparent">Entrar no VX Import</button>
+              <button type="submit" className="w-full flex justify-center py-4 rounded-2xl shadow-xl text-sm font-black text-white bg-orange-600 hover:bg-orange-500 active:scale-95 transition-all uppercase tracking-widest border-2 border-transparent">Entrar</button>
             </form>
           </div>
         </div>
       ) : isTransitioning ? (
         <div className="h-screen w-full flex flex-col items-center justify-center bg-slate-950 text-white font-bold animate-in fade-in"><Rocket className="text-orange-500 animate-bounce duration-700 mb-6" size={80} /><h3 className="text-2xl font-black uppercase italic text-orange-500 animate-pulse">Segurança Ativa</h3></div>
+      ) : modulo === 'inicio' ? (
+        <Inicio isDark={isDark} user={user} onTema={toggleTheme} onSair={() => setIsLogoutModalOpen(true)}
+          onEntrar={(m) => { setModulo(m); if (m === 'importacao') setActiveTab('dashboard'); }}
+          resumo={{ pecas: processedDataList.reduce((s, p) => s + Math.max(0, p.stock), 0), lotesCaminho: purchaseOrders.filter(o => o.isGhost).length, atrasados: reposicao.filter(r => r.dias <= 0).length, dolar: cotacao.valor }} />
+      ) : modulo !== 'importacao' ? (
+        <EmDesenvolvimento modulo={modulo} isDark={isDark} onVoltar={() => setModulo('inicio')} />
       ) : (
         <>
           <aside className={`transition-all duration-300 flex flex-col shrink-0 z-40 shadow-2xl ${sidebarOpen ? 'w-64' : 'w-20'} ${isDark ? 'bg-slate-900' : 'bg-[#0f172a]'} text-white`}>
@@ -1092,6 +1101,9 @@ export default function App() {
               )}
             </button>
             <nav className="flex-1 p-4 space-y-2 overflow-y-auto custom-scrollbar">
+              <button onClick={() => setModulo('inicio')} title="Voltar ao início (Importação, SOMA, Falcoa)" className="w-full flex items-center gap-3 p-3 rounded-xl transition-all text-slate-400 hover:bg-slate-800 border border-slate-700/60 mb-2">
+                <House size={20} />{sidebarOpen && <span className="text-sm">Início · Compras</span>}
+              </button>
               {[
                 { id: 'dashboard', label: 'Visão Geral', icon: LayoutDashboard },
                 { id: 'register', label: 'Cadastrar Itens', icon: PlusSquare },
@@ -1477,9 +1489,9 @@ export default function App() {
                        <table className="w-full text-sm border-collapse font-black">
                          <thead className="uppercase text-[10px] font-black table-header-dark text-white sticky top-0 z-30">
                            <tr>
-                             <th className="px-3 py-2 text-left sticky left-0 z-20 bg-[#0f172a] border-r border-slate-700 min-w-[180px] high-contrast-text">Modelo / Descrição</th>
+                             <th className="px-2 py-2 text-left sticky left-0 z-20 bg-[#0f172a] border-r border-slate-700 min-w-[150px] high-contrast-text">Modelo / Descrição</th>
                              {displayedPeriodsInSalesTable.map(p => (
-                               <th key={p.id} className={`px-2 py-2 text-center text-white border-l border-slate-700 group relative whitespace-nowrap min-w-[76px] ${p.isGhost ? 'bg-slate-600' : 'bg-[#0f172a]'}`}>
+                               <th key={p.id} className={`px-1 py-2 text-center text-white border-l border-slate-700 group relative whitespace-nowrap min-w-[54px] ${p.isGhost ? 'bg-slate-600' : 'bg-[#0f172a]'}`}>
                                   <span className="high-contrast-text">{MONTH_NAMES[p.month]}/{String(p.year).slice(-2)}</span>
                                   <button onClick={() => togglePeriodGhost(p.id, p.isGhost)} className={`absolute top-1 left-2 transition-opacity ${p.isGhost ? 'opacity-100 text-yellow-400' : 'opacity-0 group-hover:opacity-100 text-white'}`} title="Tornar Fantasma"><Ghost size={12} /></button>
                                   <button onClick={() => { setPeriodToDelete(p); setIsPeriodDeleteModalOpen(true); }} className="ml-2 text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"><X size={10} /></button>
@@ -1500,11 +1512,11 @@ export default function App() {
                                <tr key={p.id} className="hover:bg-blue-500/5 transition-colors font-black table-row-hover">
                                  <td className={`px-3 py-1 font-black border-l-4 sticky left-0 z-10 border-r-2 ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`} style={{ borderLeftColor: p.groupInfo.color }}>
                                     <div className="text-sm leading-tight">{p.cod}</div>
-                                    <div title={p.desc} className="text-[9px] text-slate-500 italic uppercase font-bold truncate max-w-[180px] leading-tight">{p.desc}</div>
+                                    <div title={p.desc} className="text-[9px] text-slate-500 italic uppercase font-bold truncate max-w-[150px] leading-tight">{p.desc}</div>
                                  </td>
                                  {displayedPeriodsInSalesTable.map(dp => (
                                    <td key={dp.id} className={`px-1 py-1 border-l border-slate-200/10 text-center ${dp.isGhost ? 'opacity-40 bg-slate-200/50 dark:bg-slate-800/50' : ''}`}>
-                                     <input key={`s-${p?.sales?.[dp.year]?.[dp.month] || 0}`} type="number" min="0" defaultValue={p?.sales?.[dp.year]?.[dp.month] || 0} onBlur={(e) => { if ((parseInt(e.target.value) || 0) !== (parseInt(p?.sales?.[dp.year]?.[dp.month]) || 0)) updateMonthlySale(p.id, dp.year, dp.month, e.target.value); }} className="w-14 text-center border rounded-md py-0.5 font-black outline-none focus:ring-1 focus:ring-orange-400 theme-select" />
+                                     <input key={`s-${p?.sales?.[dp.year]?.[dp.month] || 0}`} type="number" min="0" defaultValue={p?.sales?.[dp.year]?.[dp.month] || 0} onBlur={(e) => { if ((parseInt(e.target.value) || 0) !== (parseInt(p?.sales?.[dp.year]?.[dp.month]) || 0)) updateMonthlySale(p.id, dp.year, dp.month, e.target.value); }} className="sem-setas w-11 text-center border rounded-md py-0.5 text-xs font-black outline-none focus:ring-1 focus:ring-orange-400 theme-select" />
                                    </td>
                                  ))}
                                  <td className={`px-3 py-1 text-center font-black sticky right-[64px] ${isDark ? 'text-orange-400 bg-slate-900' : 'text-orange-700 bg-orange-50'}`}>{totalFilteredSales}</td>
