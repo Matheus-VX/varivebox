@@ -6,8 +6,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { MODO_TESTE, app } from './db';
 
-// Endereço do Realtime Database. Vazio = ainda não criado no Firebase: a presença fica desligada e nada quebra.
-const URL_RTDB = '';
+// Endereço do Realtime Database. Vazio = presença desligada, sem quebrar nada.
+const URL_RTDB = 'https://controle-de-estoque-53b05-default-rtdb.firebaseio.com';
 export const PRESENCA_ATIVA = MODO_TESTE || !!URL_RTDB;
 
 const sessao = Math.random().toString(36).slice(2, 10);
