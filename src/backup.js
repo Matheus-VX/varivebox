@@ -12,13 +12,20 @@ export function ultimoBackup() {
   try { return localStorage.getItem(CHAVE_ULTIMO); } catch { return null; }
 }
 
-async function lerTudo() {
-  const dados = {};
-  for (const c of COLECOES) {
-    const snap = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', c));
-    dados[c] = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+const COLECOES_SOMA = ['itens', 'pedidos', 'contagens', 'reajustes', 'config'];
+async function lerArea(area, colecoes) {
+  const r = {};
+  for (const c of colecoes) {
+    const snap = await getDocs(collection(db, 'artifacts', area, 'public', 'data', c));
+    r[c] = snap.docs.map(d => ({ id: d.id, ...d.data() }));
   }
-  return { exportadoEm: new Date().toISOString(), appId, dados };
+  return r;
+}
+async function lerTudo(areas) {
+  const dados = areas.importacao ? await lerArea(appId, COLECOES) : Object.fromEntries(COLECOES.map(c => [c, []]));
+  const b = { exportadoEm: new Date().toISOString(), appId, dados };
+  if (areas.soma) b.soma = await lerArea('compras-soma', COLECOES_SOMA);
+  return b;
 }
 
 function baixar(blob, nome) {
@@ -100,13 +107,21 @@ async function montarExcel(b) {
     d.savedOrders.flatMap(l => (l.items || []).map(i => [l.name, porId[i.productId]?.cod || '?', porId[i.productId]?.desc || i.productId, parseInt(i.qty) || 0])),
     { 1: 28, 3: 45 });
 
+  if (b.soma) {
+    const it = [...b.soma.itens].sort((x, y) => x.ordem - y.ordem), pd = [...b.soma.pedidos].sort((x, y) => x.data.localeCompare(y.data)), ct = [...b.soma.contagens].sort((x, y) => x.data.localeCompare(y.data));
+    aba('SOMA pedidos', ['Código', 'Item', 'Peças por caixa', ...pd.map(p => `${p.data}${p.status === 'recebido' ? '' : ` (${p.status})`}`)], it.map(i => [i.cod, i.nome, i.lote, ...pd.map(p => p.itens?.[i.id]?.q || 0)]), { 2: 45 });
+    aba('SOMA preços', ['Código', 'Item', ...pd.map(p => p.data)], it.map(i => [i.cod, i.nome, ...pd.map(p => p.itens?.[i.id]?.p ?? null)]), { 2: 45 });
+    aba('SOMA contagens', ['Código', 'Item', ...ct.map(c => c.data)], it.map(i => [i.cod, i.nome, ...ct.map(c => c.itens?.[i.id]?.q ?? null)]), { 2: 45 });
+  }
+
   const buf = await wb.xlsx.writeBuffer();
   return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 
 // tipo: 'json' (restauração), 'excel' (consulta) ou 'ambos'
-export async function fazerBackup(tipo = 'ambos') {
-  const b = await lerTudo();
+// areas: setores a que a pessoa tem acesso
+export async function fazerBackup(tipo = 'ambos', areas = { importacao: true }) {
+  const b = await lerTudo(areas);
   const carimbo = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', 'h');
   if (tipo !== 'excel') baixar(new Blob([JSON.stringify(b, null, 1)], { type: 'application/json' }), `varivebox_backup_${carimbo}.json`);
   if (tipo !== 'json') baixar(await montarExcel(b), `varivebox_backup_${carimbo}.xlsx`);

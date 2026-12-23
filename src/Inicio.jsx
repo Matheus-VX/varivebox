@@ -1,6 +1,6 @@
 // Página inicial do Sistema de Compras Varivelox: escolha do módulo (Importação, SOMA, Falcoa).
 import React from 'react';
-import { ArrowRight, ArrowLeft, Construction, LogOut, Sun, Moon, Ghost, Clock, Package, DollarSign } from 'lucide-react';
+import { ArrowRight, ArrowLeft, Construction, Lock, Sun, Moon, Ghost, Clock, Package, DollarSign } from 'lucide-react';
 import logoSoma from './assets/logos/soma.svg';
 import logoFalcoa from './assets/logos/falcoa_footer.png';
 import Engrenagens from './Engrenagens';
@@ -13,7 +13,7 @@ const NavioIcon = ({ size = 40, className = '' }) => (
 
 export const MODULOS = {
   importacao: { nome: 'Importação', sub: 'Compras da China · Wuma Drive' },
-  soma: { nome: 'SOMA', sub: 'Fornecedor nacional' },
+  soma: { nome: 'SOMA', sub: 'Rotores e pacotes de lâminas' },
   falcoa: { nome: 'Falcoa', sub: 'Fundição de alumínio' }
 };
 
@@ -27,7 +27,7 @@ function Cartao({ onClick, ativo, children, isDark }) {
   );
 }
 
-export default function Inicio({ isDark, user, onEntrar, onSair, onTema, resumo }) {
+export default function Inicio({ isDark, onEntrar, onTema, resumo, menu, pode }) {
   const texto = isDark ? 'text-white' : 'text-slate-900';
   const fraco = isDark ? 'text-slate-400' : 'text-slate-500';
   return (
@@ -41,9 +41,8 @@ export default function Inicio({ isDark, user, onEntrar, onSair, onTema, resumo 
           </div>
         </div>
         <div className="flex items-center gap-3">
-          {user?.email && <span className={`hidden md:inline text-xs font-bold ${fraco}`}>{user.email}</span>}
           <button onClick={onTema} title="Tema claro/escuro" className={`p-2 rounded-xl ${isDark ? 'bg-slate-800 text-yellow-300' : 'bg-slate-100 text-slate-700'}`}>{isDark ? <Sun size={18} /> : <Moon size={18} />}</button>
-          <button onClick={onSair} className="flex items-center gap-2 px-3 py-2 rounded-xl text-red-500 hover:bg-red-500/10 text-xs font-black uppercase"><LogOut size={16} /> Sair</button>
+          {menu}
         </div>
       </header>
 
@@ -59,7 +58,7 @@ export default function Inicio({ isDark, user, onEntrar, onSair, onTema, resumo 
             </div>
             <div className="flex items-center justify-between">
               <p className={`text-xl font-black uppercase ${texto}`}>Importação</p>
-              <span className="text-[10px] font-black uppercase px-2 py-1 rounded-full bg-green-500/15 text-green-600">Ativo</span>
+              {pode('importacao') ? <span className="text-[10px] font-black uppercase px-2 py-1 rounded-full bg-green-500/15 text-green-600">Ativo</span> : <Lock size={16} className="text-slate-400" aria-label="Sem permissão" />}
             </div>
             <p className={`text-xs font-bold mb-4 ${fraco}`}>{MODULOS.importacao.sub}</p>
             {resumo && (
@@ -74,16 +73,16 @@ export default function Inicio({ isDark, user, onEntrar, onSair, onTema, resumo 
           </Cartao>
 
           {/* SOMA */}
-          <Cartao isDark={isDark} onClick={() => onEntrar('soma')}>
+          <Cartao ativo isDark={isDark} onClick={() => onEntrar('soma')}>
             <div className="h-24 rounded-2xl flex items-center justify-center mb-5" style={{ background: '#1F1D57' }}>
               <img src={logoSoma} alt="SOMA" className="h-[72px] object-contain" />
             </div>
             <div className="flex items-center justify-between">
               <p className={`text-xl font-black uppercase ${texto}`}>SOMA</p>
-              <span className="text-[10px] font-black uppercase px-2 py-1 rounded-full bg-yellow-400/20 text-yellow-600">Em desenvolvimento</span>
+              {pode('soma') ? <span className="text-[10px] font-black uppercase px-2 py-1 rounded-full bg-green-500/15 text-green-600">Ativo</span> : <Lock size={16} className="text-slate-400" aria-label="Sem permissão" />}
             </div>
             <p className={`text-xs font-bold mb-4 ${fraco}`}>{MODULOS.soma.sub}</p>
-            <span className={`mt-auto inline-flex items-center gap-2 text-sm font-black uppercase ${fraco}`}>Em breve <Engrenagens size={26} cor={isDark ? '#94a3b8' : '#4b4b4d'} velocidade={6} /></span>
+            <span className="mt-auto inline-flex items-center gap-2 text-sm font-black uppercase text-orange-500 group-hover:gap-3 transition-all">Entrar <ArrowRight size={16} /></span>
           </Cartao>
 
           {/* FALCOA */}

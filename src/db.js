@@ -29,18 +29,29 @@ let pronto = null;
 const salvar = () => { try { localStorage.setItem(CHAVE, JSON.stringify(store.cols)); } catch { /* sem armazenamento */ } };
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
+// Dados de teste da SOMA (dados-teste/soma.json), só se ainda não houver nenhum.
+async function carregarSoma() {
+  const base = 'artifacts/compras-soma/public/data';
+  if (store.cols[`${base}/itens`]) return;
+  const r = await fetch(`${import.meta.env.BASE_URL}teste/soma.json`);
+  if (!r.ok) return;
+  for (const [nome, docs] of Object.entries(await r.json())) store.cols[`${base}/${nome}`] = Object.fromEntries(docs.map(({ id, ...x }) => [id, x]));
+  salvar();
+}
+
 async function carregarTeste() {
   if (pronto) return pronto;
   pronto = (async () => {
     let salvo = null;
     try { salvo = JSON.parse(localStorage.getItem(CHAVE) || 'null'); } catch { salvo = null; }
-    if (salvo) { store.cols = salvo; return; }
+    if (salvo) { store.cols = salvo; await carregarSoma(); return; }
     const r = await fetch(`${import.meta.env.BASE_URL}teste/backup.json`);
     const b = await r.json();
     const base = `artifacts/${appId}/public/data`;
     for (const [nome, docs] of Object.entries(b.dados)) {
       store.cols[`${base}/${nome}`] = Object.fromEntries(docs.map(({ id, ...rest }) => [id, rest]));
     }
+    await carregarSoma();
     salvar();
   })();
   return pronto;
@@ -55,6 +66,7 @@ function notificar() {
   for (const l of store.listeners) entregar(l);
 }
 function entregar(l) {
+  if (l.id) { const v = store.cols[l.path]?.[l.id]; l.cb({ id: l.id, exists: () => v !== undefined, data: () => v === undefined ? undefined : clone(v) }); return; }
   const docs = Object.entries(store.cols[l.path] || {}).map(([id, data]) => ({ id, data: () => clone(data) }));
   l.cb({ docs });
 }
@@ -89,8 +101,8 @@ const mock = {
     delete store.cols[ref.col]?.[ref.id];
     salvar(); notificar();
   },
-  onSnapshot(colRef, cb) {
-    const l = { path: colRef.path, cb };
+  onSnapshot(alvo, cb) {
+    const l = alvo.col ? { path: alvo.col, id: alvo.id, cb } : { path: alvo.path, cb };
     store.listeners.push(l);
     carregarTeste().then(() => entregar(l));
     return () => { store.listeners = store.listeners.filter(x => x !== l); };
@@ -106,31 +118,45 @@ const mock = {
   }
 };
 
-const usuarioTeste = { uid: 'usuario-teste', email: 'teste@local' };
+// Outra aba do navegador gravou: recarrega (permite testar duas pessoas ao mesmo tempo).
+if (MODO_TESTE) window.addEventListener('storage', (e) => {
+  if (e.key === CHAVE && e.newValue) { store.cols = JSON.parse(e.newValue); notificar(); }
+});
+
+// Quem está logado no teste: ?usuario=ana na barra de endereço, ou o nome no campo de e-mail do login.
+// "matheus" é o desenvolvedor; qualquer outro nome é um usuário comum.
+const CHAVE_USUARIO = 'varivebox-teste-usuario';
+const nomeTeste = () => new URLSearchParams(location.search).get('usuario') || sessionStorage.getItem(CHAVE_USUARIO) || 'matheus';
+const usuarioDe = (n) => ({ uid: `teste-${n}`, email: `${n}@teste.local` });
 let authListeners = [];
-let logado = true;
+let usuarioTeste = MODO_TESTE ? usuarioDe(nomeTeste()) : null;
 const mockAuth = {
   getAuth: () => ({}),
   onAuthStateChanged(_a, cb) {
     authListeners.push(cb);
-    setTimeout(() => cb(logado ? usuarioTeste : null), 0);
+    setTimeout(() => cb(usuarioTeste), 0);
     return () => { authListeners = authListeners.filter(x => x !== cb); };
   },
-  async signInWithEmailAndPassword() { logado = true; authListeners.forEach(cb => cb(usuarioTeste)); },
-  async signOut() { logado = false; authListeners.forEach(cb => cb(null)); }
+  async signInWithEmailAndPassword(_a, email) {
+    const n = email.split('@')[0].toLowerCase();
+    sessionStorage.setItem(CHAVE_USUARIO, n); usuarioTeste = usuarioDe(n);
+    authListeners.forEach(cb => cb(usuarioTeste));
+  },
+  async signOut() { usuarioTeste = null; authListeners.forEach(cb => cb(null)); }
 };
 
 // ---------------------------------------------------------------------------
 // Exportações usadas pelo App
 // ---------------------------------------------------------------------------
-let _auth, _db;
+let _auth, _db, _app = null;
 if (!MODO_TESTE) {
-  const app = initializeApp(firebaseConfig);
-  _auth = fa.getAuth(app);
-  _db = fs.getFirestore(app);
+  _app = initializeApp(firebaseConfig);
+  _auth = fa.getAuth(_app);
+  _db = fs.getFirestore(_app);
 } else {
   _auth = {}; _db = {};
 }
+export const app = _app;
 export const auth = _auth;
 export const db = _db;
 

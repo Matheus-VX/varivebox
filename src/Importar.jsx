@@ -1,5 +1,6 @@
 // Tela "Importar": lê o relatório do ERP (saídas do mês) ou a Proforma do fornecedor (novo lote),
 // mostra uma prévia e só grava depois que o usuário confirma.
+import { registrar } from './acessos';
 import React, { useState, useMemo } from 'react';
 import { FileSpreadsheet, FileText, Upload, Check, AlertTriangle, Loader2, X, Ghost } from 'lucide-react';
 import { db, appId, doc, writeBatch } from './db';
@@ -80,6 +81,7 @@ export default function Importar({ products, purchaseOrders, salesPeriods, isDar
     const mesesNovos = [...new Set(linhasERP.map(l => `${l.mes}-${l.ano}`))].filter(k => !salesPeriods.some(sp => sp.id === `p-${k}`));
     mesesNovos.forEach(k => { const [m, a] = k.split('-'); batch.set(ref('salesPeriods', `p-${k}`), { month: parseInt(m), year: a, isGhost: false }); });
     await batch.commit();
+    registrar('importacao', 'Importou relatório do ERP', `${Object.keys(porProduto).length} itens · ${[...new Set(linhasERP.map(l => `${String(l.mes + 1).padStart(2, '0')}/${l.ano}`))].join(', ')}`);
     return `${Object.keys(porProduto).length} itens atualizados${mesesNovos.length ? ` e ${mesesNovos.length} mês(es) criado(s)` : ''}.`;
   };
 
@@ -121,6 +123,7 @@ export default function Importar({ products, purchaseOrders, salesPeriods, isDar
       batch.update(ref('products', p.id), upd);
     });
     await batch.commit();
+    registrar('importacao', 'Importou ordem de compra', `Lote ${lote.order_num} · ${somaPI.q} peças`);
     return `Lote ${lote.order_num} criado com ${Object.keys(porProduto).length} itens (${somaPI.q.toLocaleString('pt-BR')} peças, ${fmtUSD(somaPI.v)})${lote.isGhost ? ', desligado (fantasma) até a chegada' : ''}.`;
   };
 

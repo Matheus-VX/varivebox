@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   auth, db, appId, MODO_TESTE, resetarDadosTeste,
   collection, doc, setDoc, onSnapshot, deleteDoc, updateDoc, getDoc, writeBatch,
@@ -9,6 +9,12 @@ import { useCotacaoDolar, fmtUSD, fmtBRL } from './cotacao';
 import Importar from './Importar';
 import Chat from './assistente/Chat';
 import Inicio, { EmDesenvolvimento } from './Inicio';
+import { MODULOS_ACESSO, definirAutor, nomeAba, nomeModulo, registrar, salvarPerfil, useAcesso } from './acessos';
+import { usePresenca } from './presenca';
+import { MenuUsuario, ModalPerfil, SemPermissao } from './Usuario';
+import Cursores from './Cursores';
+import Desenvolvedor from './Desenvolvedor';
+import Soma from './soma/Soma';
 
 import { 
   LayoutDashboard, Package, ShoppingCart, TrendingUp, AlertTriangle, 
@@ -18,6 +24,7 @@ import {
   AlertCircle, Zap, BarChart3, ListFilter, Activity, LineChart as LineChartIcon,
   TrendingDown, Star, Info, Eye, EyeOff, Lock, User, Rocket, LogOut, Sun, Moon,
   GripVertical, Pin, Ghost, Sparkles, ListChecks, Play, ArchiveX, PlusCircle, Download, DollarSign, Upload, RefreshCw, House
+  , Menu
 } from 'lucide-react';
 import { 
   Line, XAxis, YAxis, CartesianGrid, Tooltip, 
@@ -94,6 +101,7 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [somaAba, setSomaAba] = useState('painel');
   const [modulo, setModulo] = useState('inicio'); // 'inicio' | 'importacao' | 'soma' | 'falcoa'
   
   const [email, setEmail] = useState('');
@@ -127,7 +135,9 @@ export default function App() {
   const [rangeStart, setRangeStart] = useState({ month: 0, year: CURRENT_YEAR });
   const [rangeEnd, setRangeEnd] = useState({ month: 11, year: CURRENT_YEAR });
   const [searchTerm, setSearchTerm] = useState('');
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [menuLargo, setSidebarOpen] = useState(true);
+  const [menuMovel, setMenuMovel] = useState(false); // celular: o menu abre por cima e fecha ao escolher
+  const sidebarOpen = menuLargo || menuMovel;
   const [draggedItemIdx, setDraggedItemIdx] = useState(null);
 
   // Marcadores Privados
@@ -178,7 +188,7 @@ export default function App() {
   const handleBackup = async (tipo) => {
     setBackupMenu(false);
     setBackupStatus('gerando');
-    try { const b = await fazerBackup(tipo); setUltimoBkp(b.exportadoEm); setBackupStatus('ok'); }
+    try { const b = await fazerBackup(tipo, { importacao: true, soma: acesso.pode('soma') }); setUltimoBkp(b.exportadoEm); setBackupStatus('ok'); }
     catch (e) { console.error(e); setBackupStatus('erro'); }
     setTimeout(() => setBackupStatus(''), 4000);
   };
@@ -187,6 +197,47 @@ export default function App() {
   useEffect(() => { document.getElementById('scrollable-content')?.scrollTo({ top: 0 }); }, [activeTab]);
 
   const isDark = theme === 'dark';
+
+  // --- IDENTIFICAÇÃO, PERMISSÕES E PRESENÇA ---
+  const acesso = useAcesso(user);
+  const [perfilAberto, setPerfilAberto] = useState(false);
+  const [perfilAdiado, setPerfilAdiado] = useState(false);
+  const [negado, setNegado] = useState(null); // nome do lugar que a pessoa tentou abrir
+  const [verCursores, setVerCursores] = useState(() => localStorage.getItem('vx-ver-cursores') !== '0');
+  const fecharNegado = useCallback(() => setNegado(null), []);
+  const podeImportacao = !!user && !acesso.carregando && acesso.pode('importacao');
+  const abaAtual = modulo === 'importacao' ? activeTab : modulo === 'soma' ? somaAba : '';
+  const tela = abaAtual ? `${modulo}:${abaAtual}` : modulo;
+  const { online, acompanhado, transporte } = usePresenca(acesso.carregando ? null : acesso.eu, tela);
+  const { nome: meuNome, uid: meuUid } = acesso.eu || {};
+  useEffect(() => { definirAutor(meuUid ? { uid: meuUid, nome: meuNome } : null); }, [meuUid, meuNome]);
+
+  const irAba = (id) => { setMenuMovel(false); if (acesso.pode('importacao', id)) setActiveTab(id); else setNegado(nomeAba('importacao', id)); };
+  const irAbaSoma = (id) => { if (acesso.pode('soma', id)) setSomaAba(id); else setNegado(nomeAba('soma', id)); };
+  const entrarModulo = (m) => {
+    if (!acesso.pode(m)) { setNegado(nomeModulo(m)); return; }
+    const abas = MODULOS_ACESSO.find(x => x.id === m).abas;
+    if (abas.length) {
+      const primeira = abas.find(a => acesso.pode(m, a.id));
+      if (!primeira) { setNegado(nomeModulo(m)); return; }
+      if (m === 'soma') setSomaAba(primeira.id); else setActiveTab(primeira.id);
+    }
+    setModulo(m);
+  };
+  // Se o acesso for retirado enquanto a pessoa está dentro, ela volta ao início na hora.
+  const abaPermitida = !abaAtual || acesso.pode(modulo, abaAtual);
+  const moduloPermitido = modulo === 'inicio' || (modulo === 'dev' ? acesso.dev : acesso.pode(modulo));
+  useEffect(() => {
+    if (!user || acesso.carregando || (abaPermitida && moduloPermitido)) return;
+    setNegado(moduloPermitido ? nomeAba(modulo, abaAtual) : nomeModulo(modulo));
+    setModulo('inicio');
+  }, [user, acesso.carregando, abaPermitida, moduloPermitido]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const menuUsuario = acesso.eu && (
+    <MenuUsuario eu={acesso.eu} dev={acesso.dev} online={online} isDark={isDark} verCursores={verCursores}
+      onVerCursores={(v) => { setVerCursores(v); localStorage.setItem('vx-ver-cursores', v ? '1' : '0'); }}
+      onPerfil={() => setPerfilAberto(true)} onDev={() => setModulo('dev')} onSair={() => setIsLogoutModalOpen(true)} />
+  );
 
   // --- HANDLERS BASE ---
   const toggleTheme = async () => {
@@ -211,7 +262,7 @@ export default function App() {
   };
 
   const confirmLogout = async () => {
-    try { await signOut(auth); setModulo('inicio'); setEmail(''); setPassword(''); setIsLogoutModalOpen(false); } catch (err) { console.error(err); }
+    try { await Promise.race([transporte?.sair(), new Promise(r => setTimeout(r, 1500))]); await signOut(auth); setModulo('inicio'); setPerfilAdiado(false); setEmail(''); setPassword(''); setIsLogoutModalOpen(false); } catch (err) { console.error(err); }
   };
 
   // --- SINCRONIZAÇÃO FIREBASE ---
@@ -231,7 +282,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!user) return;
+    if (!podeImportacao) { setGroups([]); setPurchaseOrders([]); setSalesPeriods([]); setProducts([]); setSavedOrders([]); setFaqExtra([]); return; }
     const getColRef = (name) => collection(db, 'artifacts', appId, 'public', 'data', name);
     const unsubGroups = onSnapshot(getColRef('groups'), snap => setGroups(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
     const unsubOrders = onSnapshot(getColRef('purchaseOrders'), snap => setPurchaseOrders(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
@@ -241,7 +292,7 @@ export default function App() {
     const unsubFaq = onSnapshot(getColRef('assistenteFAQ'), snap => setFaqExtra(snap.docs.map(d => ({ id: d.id, ...d.data() }))), () => setFaqExtra([]));
     
     return () => { unsubGroups(); unsubOrders(); unsubPeriods(); unsubProducts(); unsubSavedOrders(); unsubFaq(); };
-  }, [user]);
+  }, [podeImportacao, user?.uid]);
 
   // --- LOGICA DE DADOS CRÍTICOS ---
   const sortedPeriods = useMemo(() => {
@@ -551,6 +602,7 @@ export default function App() {
         purchases_map: editingProduct?.purchases_map || {},
         sortOrder: editingProduct?.sortOrder || products.length
     }, { merge: true });
+    if (!editingProduct) registrar('importacao', 'Cadastrou item', `${newProductData.cod} ${newProductData.desc}`);
     setIsProductModalOpen(false);
   };
   
@@ -558,6 +610,7 @@ export default function App() {
     if (!newGroupData.name || !user) return;
     const id = editingGroup ? editingGroup.id : `g-${Date.now()}`;
     await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'groups', id), newGroupData);
+    if (!editingGroup) registrar('importacao', 'Criou grupo', newGroupData.name);
     setNewGroupData({ name: '', color: '#3b82f6' });
     setEditingGroup(null);
   };
@@ -584,35 +637,40 @@ export default function App() {
     await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'products', id), { purchases_map: m });
   };
 
+  const nomeMes = (p) => `${String((p?.month || 0) + 1).padStart(2, '0')}/${p?.year}`;
   const handleAddPeriod = async () => {
     if (!user) return;
     const pid = `p-${newPeriod.month}-${newPeriod.year}`;
     await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'salesPeriods', pid), { ...newPeriod, isGhost: false });
+    registrar('importacao', 'Criou coluna de mês', nomeMes(newPeriod));
     if (filterMode === 'manual' && !selectedYears.includes(newPeriod.year)) {
         setSelectedYears([...selectedYears, newPeriod.year]);
     }
     setIsPeriodModalOpen(false);
   };
 
-  const confirmDeleteOrder = async () => { if(orderToDelete && user) await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'purchaseOrders', orderToDelete.id)); setIsOrderDeleteModalOpen(false); };
-  const confirmDeleteProduct = async () => { if(productToDelete && user) await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'products', productToDelete.id)); setIsDeleteModalOpen(false); };
-  const confirmDeletePeriod = async () => { if(periodToDelete && user) await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'salesPeriods', periodToDelete.id)); setIsPeriodDeleteModalOpen(false); };
-  const confirmDeleteGroup = async () => { if(groupToDelete && user) await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'groups', groupToDelete.id)); setIsGroupDeleteModalOpen(false); };
+  const confirmDeleteOrder = async () => { if(orderToDelete && user) { await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'purchaseOrders', orderToDelete.id)); registrar('importacao', 'Apagou lote', `Lote ${orderToDelete.order_num}`); } setIsOrderDeleteModalOpen(false); };
+  const confirmDeleteProduct = async () => { if(productToDelete && user) { await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'products', productToDelete.id)); registrar('importacao', 'Apagou item', `${productToDelete.cod} ${productToDelete.desc}`); } setIsDeleteModalOpen(false); };
+  const confirmDeletePeriod = async () => { if(periodToDelete && user) { await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'salesPeriods', periodToDelete.id)); registrar('importacao', 'Apagou coluna de mês', nomeMes(periodToDelete)); } setIsPeriodDeleteModalOpen(false); };
+  const confirmDeleteGroup = async () => { if(groupToDelete && user) { await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'groups', groupToDelete.id)); registrar('importacao', 'Apagou grupo', groupToDelete.name); } setIsGroupDeleteModalOpen(false); };
 
   const addNewOrder = async () => {
     if (!user) return;
     const orderId = `order-${Date.now()}`;
     await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'purchaseOrders', orderId), { order_num: (purchaseOrders.length + 1).toString(), order_date: '', arrival_date: '', invoice: '', isGhost: false });
+    registrar('importacao', 'Criou lote', `Lote ${purchaseOrders.length + 1}`);
   };
 
   const toggleOrderGhost = async (id, currentIsGhost) => {
     if (!user) return;
     await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'purchaseOrders', id), { isGhost: !currentIsGhost });
+    registrar('importacao', currentIsGhost ? 'Ligou lote (chegou)' : 'Desligou lote (fantasma)', `Lote ${purchaseOrders.find(o => o.id === id)?.order_num || ''}`);
   };
 
   const togglePeriodGhost = async (id, currentIsGhost) => {
     if (!user) return;
     await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'salesPeriods', id), { isGhost: !currentIsGhost });
+    registrar('importacao', currentIsGhost ? 'Ligou mês' : 'Desligou mês (fantasma)', nomeMes(salesPeriods.find(p => p.id === id)));
   };
 
   const handleEditGroup = (g) => { setEditingGroup(g); setNewGroupData({ name: g.name, color: g.color }); };
@@ -743,6 +801,7 @@ export default function App() {
   const confirmDeleteOrderList = async () => {
     if (!listToDelete || !user) return;
     await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'savedOrders', listToDelete.id));
+    registrar('importacao', 'Apagou lista de pedido', listToDelete.name);
     setIsListDeleteModalOpen(false);
   };
 
@@ -876,6 +935,7 @@ export default function App() {
     });
 
     await batch.commit();
+    registrar('importacao', 'Lançou lista como lote', `Lote ${nextNum} · ${listToLaunch.name || ''}`);
     setIsConfirmingLaunch(false);
     setListToLaunch(null);
     setIsOrderBuilderOpen(false);
@@ -1025,7 +1085,7 @@ export default function App() {
         <button onClick={() => { if (confirm('Voltar a cópia de teste para o backup original?')) resetarDadosTeste(); }} className="underline">Restaurar cópia</button>
       </div>
     )}
-    <div className={`flex h-screen font-sans overflow-hidden font-bold transition-colors duration-300 ${isDark ? 'bg-slate-950 text-white' : 'bg-[#f8fafc] text-slate-900'}`}>
+    <div className={`flex h-screen supports-[height:100dvh]:h-[100dvh] font-sans overflow-hidden font-bold transition-colors duration-300 ${isDark ? 'bg-slate-950 text-white' : 'bg-[#f8fafc] text-slate-900'}`}>
       <style>{`
         .high-contrast-text, .table-header-dark th, th[class*="bg-orange-"], th[class*="bg-blue-"], .bg-orange-600 input, .bg-blue-600 input, .bg-orange-500 input, .bg-orange-500 button {
           color: #ffffff !important;
@@ -1040,6 +1100,14 @@ export default function App() {
         .status-badge { text-shadow: 1px 1px 0px rgba(0,0,0,0.4) !important; color: #fff !important; font-weight: 900; }
         .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
         .custom-scrollbar::-webkit-scrollbar-thumb { background: #64748b; border-radius: 10px; }
+        @media (max-width: 767px) {
+          .tabela-vendas th:not(:first-child), .tabela-vendas td:not(:first-child) { right: auto; } .tabela-vendas th:first-child, .tabela-vendas td:first-child { min-width: 140px; max-width: 140px; white-space: normal; line-height: 1.2; }
+          .tabela-movel th, .tabela-movel td { padding-left: 10px; padding-right: 10px; white-space: nowrap; }
+          .tabela-movel th:first-child, .tabela-movel td:first-child { position: sticky; left: 0; z-index: 5; min-width: 150px; max-width: 150px; white-space: normal; line-height: 1.25; }
+          .tabela-movel td:first-child { background: ${isDark ? '#0f172a' : '#ffffff'}; }
+          .tabela-movel thead th:first-child { z-index: 6; background: ${isDark ? '#1e293b' : '#f1f5f9'}; } .tabela-movel thead.table-header-dark th:first-child { background: #0f172a; }
+          .tabela-movel td:first-child span:last-child:not(:first-child) { display: block; margin-left: 0; }
+        }
         .drag-row { cursor: grab; transition: all 0.2s; }
         .drag-row:active { cursor: grabbing; opacity: 0.5; background: #e2e8f0; transform: scale(0.99); }
         .marker-pin { position: absolute; z-index: 60; cursor: move; filter: drop-shadow(0 4px 6px rgba(0,0,0,0.4)); user-select: none; }
@@ -1078,14 +1146,18 @@ export default function App() {
       ) : isTransitioning ? (
         <div className="h-screen w-full flex flex-col items-center justify-center bg-slate-950 text-white font-bold animate-in fade-in"><Rocket className="text-orange-500 animate-bounce duration-700 mb-6" size={80} /><h3 className="text-2xl font-black uppercase italic text-orange-500 animate-pulse">Segurança Ativa</h3></div>
       ) : modulo === 'inicio' ? (
-        <Inicio isDark={isDark} user={user} onTema={toggleTheme} onSair={() => setIsLogoutModalOpen(true)}
-          onEntrar={(m) => { setModulo(m); if (m === 'importacao') setActiveTab('dashboard'); }}
-          resumo={{ pecas: processedDataList.reduce((s, p) => s + Math.max(0, p.stock), 0), lotesCaminho: purchaseOrders.filter(o => o.isGhost).length, atrasados: reposicao.filter(r => r.dias <= 0).length, dolar: cotacao.valor }} />
+        <Inicio isDark={isDark} user={user} onTema={toggleTheme} menu={menuUsuario} pode={acesso.pode}
+          onEntrar={entrarModulo}
+          resumo={podeImportacao && { pecas: processedDataList.reduce((s, p) => s + Math.max(0, p.stock), 0), lotesCaminho: purchaseOrders.filter(o => o.isGhost).length, atrasados: reposicao.filter(r => r.dias <= 0).length, dolar: cotacao.valor }} />
+      ) : modulo === 'dev' ? (acesso.dev && <Desenvolvedor isDark={isDark} online={online} onVoltar={() => setModulo('inicio')} menu={menuUsuario} />
+      ) : modulo === 'soma' ? (
+        <Soma isDark={isDark} onTema={toggleTheme} menu={menuUsuario} eu={acesso.eu} pode={acesso.pode} aba={somaAba} irAba={irAbaSoma} onVoltar={() => setModulo('inicio')} />
       ) : modulo !== 'importacao' ? (
         <EmDesenvolvimento modulo={modulo} isDark={isDark} onVoltar={() => setModulo('inicio')} />
       ) : (
         <>
-          <aside className={`transition-all duration-300 flex flex-col shrink-0 z-40 shadow-2xl ${sidebarOpen ? 'w-64' : 'w-20'} ${isDark ? 'bg-slate-900' : 'bg-[#0f172a]'} text-white`}>
+          {menuMovel && <button aria-label="Fechar menu" onClick={() => setMenuMovel(false)} className="md:hidden fixed inset-0 z-[125] bg-black/50" />}
+          <aside className={`transition-all duration-300 flex flex-col shrink-0 shadow-2xl fixed inset-y-0 left-0 z-[130] md:static md:z-40 md:translate-x-0 md:visible ${menuMovel ? '' : '-translate-x-full invisible'} ${sidebarOpen ? 'w-64' : 'w-20'} ${isDark ? 'bg-slate-900' : 'bg-[#0f172a]'} text-white`}>
             <div className="p-6 flex items-center gap-3 border-b border-slate-700/50 shrink-0">
               <div className="bg-orange-500 p-2 rounded-lg shadow-inner"><CargoShipIcon size={22} className="text-white" /></div>
               {sidebarOpen && <span className="text-xl uppercase italic font-black">VX Import</span>}
@@ -1101,7 +1173,7 @@ export default function App() {
               )}
             </button>
             <nav className="flex-1 p-4 space-y-2 overflow-y-auto custom-scrollbar">
-              <button onClick={() => setModulo('inicio')} title="Voltar ao início (Importação, SOMA, Falcoa)" className="w-full flex items-center gap-3 p-3 rounded-xl transition-all text-slate-400 hover:bg-slate-800 border border-slate-700/60 mb-2">
+              <button onClick={() => { setMenuMovel(false); setModulo('inicio'); }} title="Voltar ao início (Importação, SOMA, Falcoa)" className="w-full flex items-center gap-3 p-3 rounded-xl transition-all text-slate-400 hover:bg-slate-800 border border-slate-700/60 mb-2">
                 <House size={20} />{sidebarOpen && <span className="text-sm">Início · Compras</span>}
               </button>
               {[
@@ -1112,8 +1184,8 @@ export default function App() {
                 { id: 'products', label: 'Estoque Total', icon: Package },
                 { id: 'import', label: 'Importar Relatórios', icon: Upload }
               ].map(item => (
-                <button key={item.id} onClick={() => setActiveTab(item.id)} className={`w-full flex items-center gap-3 p-3 rounded-xl transition-all ${activeTab === item.id ? 'bg-orange-500 text-white shadow-lg shadow-orange-500/30' : 'text-slate-400 hover:bg-slate-800'}`}>
-                  <item.icon size={20} />{sidebarOpen && <span className="text-sm">{item.label}</span>}
+                <button key={item.id} onClick={() => irAba(item.id)} className={`w-full flex items-center gap-3 p-3 rounded-xl transition-all ${activeTab === item.id ? 'bg-orange-500 text-white shadow-lg shadow-orange-500/30' : 'text-slate-400 hover:bg-slate-800'}`}>
+                  <item.icon size={20} />{sidebarOpen && <span className="text-sm flex-1 text-left">{item.label}</span>}{sidebarOpen && !acesso.pode('importacao', item.id) && <Lock size={14} />}
                 </button>
               ))}
             </nav>
@@ -1142,22 +1214,23 @@ export default function App() {
                     </span>
                   )}
                 </button>
-                <button onClick={() => setIsLogoutModalOpen(true)} className="flex items-center gap-3 p-3 text-red-400 hover:bg-red-500/10 rounded-xl transition-colors"><LogOut size={20}/>{sidebarOpen && <span className="text-sm uppercase font-black text-red-400">Sair</span>}</button>
-                <button onClick={() => setSidebarOpen(!sidebarOpen)} className="p-2 text-slate-500 hover:text-white flex justify-center"><ChevronLeft size={20}/></button>
+                <button onClick={() => { setMenuMovel(false); setIsLogoutModalOpen(true); }} className="flex items-center gap-3 p-3 text-red-400 hover:bg-red-500/10 rounded-xl transition-colors"><LogOut size={20}/>{sidebarOpen && <span className="text-sm uppercase font-black text-red-400">Sair</span>}</button>
+                <button onClick={() => setSidebarOpen(!sidebarOpen)} className="hidden md:flex p-2 text-slate-500 hover:text-white justify-center"><ChevronLeft size={20}/></button>
             </div>
           </aside>
 
           <main className="flex-1 flex flex-col overflow-hidden relative">
-            <header className={`h-20 border-b flex items-center justify-between px-8 z-20 shadow-sm transition-colors ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`}>
-              <h2 className="text-xl font-black uppercase italic text-orange-500">{({ dashboard: 'Inteligência', register: 'Cadastrar Itens', purchases: 'Lançar Compras', sales: 'Lançar Vendas', products: 'Estoque Total', import: 'Importar Relatórios' })[activeTab] || activeTab}</h2>
-              <div className="flex items-center gap-6">
-                <div className="relative w-64 font-black">
+            <header className={`shrink-0 md:h-20 border-b flex flex-wrap md:flex-nowrap items-center gap-2 justify-between px-3 py-2 md:py-0 md:px-8 z-20 shadow-sm transition-colors ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`}>
+              <button onClick={() => setMenuMovel(true)} aria-label="Abrir menu" className={`md:hidden p-2.5 rounded-xl ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}><Menu size={20} /></button>
+              <h2 className="flex-1 min-w-0 truncate text-base md:text-xl font-black uppercase italic text-orange-500">{({ dashboard: 'Inteligência', register: 'Cadastrar Itens', purchases: 'Lançar Compras', sales: 'Lançar Vendas', products: 'Estoque Total', import: 'Importar Relatórios' })[activeTab] || activeTab}</h2>
+              <div className="contents md:flex md:items-center md:gap-6">
+                <div className={`relative order-last md:order-none w-full md:w-64 font-black ${['dashboard', 'import'].includes(activeTab) ? 'hidden md:block' : ''}`}>
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                   <input type="text" placeholder="Busca inteligente..." className={`w-full pl-10 pr-4 py-2 rounded-full text-sm outline-none transition-all theme-input focus:ring-1 focus:ring-orange-400`} value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <button onClick={addMarker} title="Adicionar Marcador Visual (Tarracha)" className={`p-2 rounded-full transition-all ${isDark ? 'bg-slate-800 text-yellow-400 hover:bg-slate-700' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
+                  <button onClick={addMarker} title="Adicionar Marcador Visual (Tarracha)" className={`hidden md:block p-2 rounded-full transition-all ${isDark ? 'bg-slate-800 text-yellow-400 hover:bg-slate-700' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
                       <Pin size={20}/>
                   </button>
                   <button onClick={toggleTheme} className={`p-2 rounded-full transition-all ${isDark ? 'bg-slate-800 text-yellow-400 hover:bg-slate-700' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
@@ -1165,11 +1238,11 @@ export default function App() {
                   </button>
                 </div>
 
-                <div className={`flex items-center gap-2 px-4 py-2 rounded-full text-[10px] border-2 uppercase font-black ${isDark ? 'bg-slate-800 border-slate-700 text-green-400' : 'bg-green-50 border-green-200 text-green-700'}`}><Clock size={12} /> Cloud ON</div>
+                {menuUsuario}
               </div>
             </header>
 
-            <div id="scrollable-content" className={`relative flex-1 overflow-y-auto p-4 space-y-4 transition-colors ${isDark ? 'bg-slate-950' : 'bg-slate-50/50'}`}>
+            <div id="scrollable-content" className={`relative flex-1 overflow-y-auto p-3 pb-24 md:p-4 space-y-4 transition-colors ${isDark ? 'bg-slate-950' : 'bg-slate-50/50'}`}>
               
               {markers.filter(m => m.tab === activeTab).map(m => (
                 <div 
@@ -1204,7 +1277,7 @@ export default function App() {
                       {dashFilterMode === 'range' && (
                         <div className="space-y-1">
                           <span className="text-[9px] uppercase font-black opacity-60">Intervalo Customizado</span>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <select className="p-2 rounded-lg text-xs font-black border-2 outline-none theme-select" value={dashRangeStart.month} onChange={e => setDashRangeStart({...dashRangeStart, month: parseInt(e.target.value)})}>{MONTH_NAMES.map((m,i)=><option key={i} value={i}>{m}</option>)}</select>
                             <select className="p-2 rounded-lg text-xs font-black border-2 outline-none theme-select" value={dashRangeStart.year} onChange={e => setDashRangeStart({...dashRangeStart, year: e.target.value})}>{YEARS_LIST.map(y=><option key={y} value={y}>{y}</option>)}</select>
                             <span className="text-slate-400">até</span>
@@ -1214,7 +1287,7 @@ export default function App() {
                         </div>
                       )}
                       <div className="space-y-1"><span className="text-[9px] uppercase font-black opacity-60">Grupo</span><select className="block text-xs font-black rounded-lg border-2 p-2 outline-none theme-select" value={dashFilterGroup} onChange={e => setDashFilterGroup(e.target.value)}><option value="Todos">Todos os Grupos</option>{groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}</select></div>
-                      <div className="space-y-1 flex-1 min-w-[220px] max-w-[420px]"><span className="text-[9px] uppercase font-black opacity-60">Modelo</span><select className="block w-full text-xs font-black rounded-lg border-2 p-2 outline-none theme-select" value={dashFilterModel} onChange={e => setDashFilterModel(e.target.value)}><option value="Todos">Todos os Modelos</option>{[...products].sort((a,b)=>(a.sortOrder||0)-(b.sortOrder||0)).map(p => <option key={p.id} value={p.id}>{p.cod} - {p.desc}</option>)}</select></div>
+                      <div className="space-y-1 flex-1 min-w-full md:min-w-[220px] max-w-[420px]"><span className="text-[9px] uppercase font-black opacity-60">Modelo</span><select className="block w-full text-xs font-black rounded-lg border-2 p-2 outline-none theme-select" value={dashFilterModel} onChange={e => setDashFilterModel(e.target.value)}><option value="Todos">Todos os Modelos</option>{[...products].sort((a,b)=>(a.sortOrder||0)-(b.sortOrder||0)).map(p => <option key={p.id} value={p.id}>{p.cod} - {p.desc}</option>)}</select></div>
                   </div>
 
                   <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
@@ -1227,8 +1300,8 @@ export default function App() {
                   </div>
 
                   <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
-                      <div className={`col-span-1 lg:col-span-3 px-5 py-4 rounded-3xl border-2 shadow-sm h-[380px] flex flex-col ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
-                        <div className="flex justify-between items-center mb-2">
+                      <div className={`col-span-1 lg:col-span-3 min-w-0 px-3 md:px-5 py-4 rounded-3xl border-2 shadow-sm h-[400px] md:h-[380px] flex flex-col ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+                        <div className="flex flex-wrap justify-between items-center gap-2 mb-2">
                           <h3 className={`text-sm font-black uppercase flex items-center gap-2 ${isDark ? 'text-slate-200' : 'text-slate-900'}`}><BarChart3 size={20} className="text-blue-500" /> Curva de Vendas vs Previsões IA</h3>
                           <div className="flex gap-2">
                               <span className="text-[10px] uppercase font-black opacity-60 self-center mr-2">Prever:</span>
@@ -1312,13 +1385,13 @@ export default function App() {
                         {valorEstoque.itensEst > 0 && <p className="text-[10px] font-bold text-slate-400 italic" title="Itens sem preço próprio usam a média do seu grupo (ex.: toda a linha WMRV30 costuma ter o mesmo preço)">{fmtUSD(valorEstoque.estimado)} estimado pela média do grupo ({valorEstoque.itensEst} itens)</p>}
                       </div>
                     </div>
-                    <div className={`lg:col-span-3 rounded-2xl border-2 overflow-hidden flex flex-col ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
-                      <div className={`px-4 py-2.5 flex items-center justify-between font-black uppercase text-xs ${isDark ? 'bg-slate-800 text-white' : 'bg-slate-950 text-white'}`}>
+                    <div className={`lg:col-span-3 min-w-0 rounded-2xl border-2 overflow-hidden flex flex-col ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+                      <div className={`px-4 py-2.5 flex flex-wrap items-center justify-between gap-1 font-black uppercase text-xs ${isDark ? 'bg-slate-800 text-white' : 'bg-slate-950 text-white'}`}>
                         <span className="flex items-center gap-2"><Clock size={16} className="text-orange-500"/> Quando pedir (prazo de {prazo.recente} dias)</span>
                         <span className="text-[9px] text-slate-400 normal-case font-bold">ritmo dos últimos 6 meses · {reposicao.filter(r => r.dias <= 0).length} atrasado(s) · {reposicao.filter(r => r.dias > 0 && r.dias <= 30).length} para este mês</span>
                       </div>
-                      <div className="overflow-auto max-h-[262px] custom-scrollbar">
-                        <table className="w-full text-xs font-black">
+                      <div className="overflow-auto max-h-[320px] md:max-h-[262px] custom-scrollbar">
+                        <table className="tabela-movel w-full text-xs font-black">
                           <thead className={`sticky top-0 text-[9px] uppercase ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
                             <tr><th className="px-3 py-1.5 text-left">Item</th><th className="text-center">Saldo</th><th className="text-center">Em trânsito</th><th className="text-center">Média/mês</th><th className="text-center">Dura até</th><th className="text-center">Pedir até</th></tr>
                           </thead>
@@ -1341,7 +1414,7 @@ export default function App() {
 
                   <div className={`rounded-3xl border-2 shadow-sm overflow-hidden ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
                       <div className={`px-4 py-2.5 flex items-center gap-2 font-black uppercase text-xs border-b ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-950 text-white'}`}><ListFilter size={18} className="text-orange-500" /> Inteligência de Performance</div>
-                      <table className="w-full text-xs text-left font-black">
+                      <div className="overflow-x-auto custom-scrollbar"><table className="tabela-movel w-full text-xs text-left font-black">
                         <thead className="uppercase text-[10px] font-black table-header-dark text-white">
                           <tr>
                             <th className="px-3 py-2 high-contrast-text">Modelo / Descrição</th>
@@ -1355,7 +1428,7 @@ export default function App() {
                         </thead>
                         <tbody className={`divide-y ${isDark ? 'divide-slate-800' : 'divide-slate-200'}`}>
                           {dashboardFilteredData.map(p => (
-                            <tr key={p.id} className={`${p.turnoverPerc >= 80 ? isDark ? 'bg-orange-500/5' : 'bg-orange-50' : p.stock <= 0 ? isDark ? 'bg-red-500/5' : 'bg-red-50' : ''} transition-all group table-row-hover`}>
+                            <tr key={p.id} data-item={p.id} className={`${p.turnoverPerc >= 80 ? isDark ? 'bg-orange-500/5' : 'bg-orange-50' : p.stock <= 0 ? isDark ? 'bg-red-500/5' : 'bg-red-50' : ''} transition-all group table-row-hover`}>
                               <td className="px-3 py-1.5 border-l-4 font-black" style={{ borderLeftColor: p.groupInfo.color }}>
                                   <span className={isDark ? 'text-white' : 'text-slate-900'}>{p.cod}</span>
                                   <span className="ml-2 text-[10px] text-slate-500 uppercase font-bold">{p.desc}</span>
@@ -1378,7 +1451,7 @@ export default function App() {
                             </tr>
                           ))}
                         </tbody>
-                      </table>
+                      </table></div>
                     </div>
                 </div>
               )}
@@ -1412,7 +1485,7 @@ export default function App() {
                             <tr className="border-b border-slate-700">
                               <th className="px-3 py-2 text-left bg-[#0f172a] text-blue-400 sticky left-0 z-20 font-black min-w-[200px] high-contrast-text">Modelo / Descrição:</th>
                               {purchaseOrdersInView.map(o => (
-                                <th className={`px-2 py-1.5 text-center text-white border-l border-orange-700 group relative min-w-[110px] font-black ${o.isGhost ? 'bg-slate-600' : 'bg-orange-600'}`} key={o.id}>
+                                <th className={`px-2 py-1.5 text-center text-white border-l border-orange-700 group relative min-w-[110px] font-black ${o.isGhost ? 'bg-slate-600' : 'bg-orange-600'}`} key={o.id} data-col={o.id}>
                                   <input key={`n-${o.order_num}`} className="w-full bg-transparent text-center outline-none font-black text-base high-contrast-text" defaultValue={o.order_num || ''} onBlur={e => { if (e.target.value !== (o.order_num || '')) updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'purchaseOrders', o.id), {order_num: e.target.value}); }} />
                                   <button onClick={() => toggleOrderGhost(o.id, o.isGhost)} className={`absolute top-1 left-2 transition-opacity ${o.isGhost ? 'opacity-100 text-yellow-400' : 'opacity-0 group-hover:opacity-100 text-white'}`} title="Tornar Fantasma"><Ghost size={12} /></button>
                                   <button onClick={() => { setOrderToDelete(o); setIsOrderDeleteModalOpen(true); }} className="opacity-0 group-hover:opacity-100 absolute top-1 right-1 transition-opacity"><Trash2 size={12} /></button>
@@ -1424,7 +1497,7 @@ export default function App() {
                               <tr key={f} className="border-b border-slate-700">
                                 <th className={`px-3 py-1 text-left font-black sticky left-0 z-20 uppercase tracking-tighter bg-[#0f172a] text-white/80 high-contrast-text`}>{f === 'order_date' ? 'PEDIDO' : f === 'arrival_date' ? 'CHEGADA' : f === 'usd_rate' ? 'COTAÇÃO US$' : 'NF'}</th>
                                 {purchaseOrdersInView.map(o => (
-                                  <th key={o.id} className={`px-1 py-1 border-l border-slate-700 font-black ${o.isGhost ? 'bg-slate-700' : 'bg-slate-800'}`}>
+                                  <th key={o.id} data-col={o.id} className={`px-1 py-1 border-l border-slate-700 font-black ${o.isGhost ? 'bg-slate-700' : 'bg-slate-800'}`}>
                                     <input key={`${f}-${o[f] || ''}`} type={f.includes('date') ? 'date' : 'text'} placeholder={f === 'usd_rate' ? 'ex.: 5,45' : ''} className="w-full bg-transparent text-center font-black text-[10px] text-white uppercase outline-none high-contrast-text placeholder:text-white/30" defaultValue={o[f] || ''} onBlur={e => { if (e.target.value !== (o[f] || '')) updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'purchaseOrders', o.id), {[f]: e.target.value}); }} />
                                   </th>
                                 ))}
@@ -1433,13 +1506,13 @@ export default function App() {
                           </thead>
                           <tbody className={`divide-y-2 ${isDark ? 'divide-slate-800' : 'divide-slate-200'}`}>
                             {dashboardFilteredData.map(p => (
-                              <tr key={p.id} className="hover:bg-blue-500/5 transition-colors font-black table-row-hover">
+                              <tr key={p.id} data-item={p.id} className="hover:bg-blue-500/5 transition-colors font-black table-row-hover">
                                 <td className={`px-3 py-1 sticky left-0 z-10 border-r-2 border-l-4 font-black ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`} style={{ borderLeftColor: p.groupInfo.color }}>
                                     <div className="leading-tight">{p.cod}</div>
                                     <div className="text-[9px] text-slate-500 uppercase font-bold leading-tight truncate max-w-[220px]">{p.desc}</div>
                                 </td>
                                 {purchaseOrdersInView.map(o => (
-                                  <td key={o.id} className={`px-1 py-1 border-l border-slate-200/10 text-center font-black ${o.isGhost ? 'opacity-40 bg-slate-200/50 dark:bg-slate-800/50' : ''}`}>
+                                  <td key={o.id} data-col={o.id} className={`px-1 py-1 border-l border-slate-200/10 text-center font-black ${o.isGhost ? 'opacity-40 bg-slate-200/50 dark:bg-slate-800/50' : ''}`}>
                                     <input key={`q-${p?.purchases_map?.[o.id] || 0}`} type="number" min="0" defaultValue={p?.purchases_map?.[o.id] || 0} onBlur={(e) => { if ((parseInt(e.target.value) || 0) !== (parseInt(p?.purchases_map?.[o.id]) || 0)) updatePurchaseQty(p.id, o.id, e.target.value); }} className="w-16 py-0.5 text-center rounded-md border font-black text-blue-600 outline-none theme-select" />
                                   </td>
                                 ))}
@@ -1486,12 +1559,12 @@ export default function App() {
                    
                    <div className={`rounded-2xl border-2 shadow-xl overflow-hidden font-black ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
                      <div className="overflow-auto max-h-[calc(100vh-170px)] font-black custom-scrollbar">
-                       <table className="w-full text-sm border-collapse font-black">
+                       <table className="tabela-vendas w-full text-sm border-collapse font-black">
                          <thead className="uppercase text-[10px] font-black table-header-dark text-white sticky top-0 z-30">
                            <tr>
                              <th className="px-2 py-2 text-left sticky left-0 z-20 bg-[#0f172a] border-r border-slate-700 min-w-[250px] high-contrast-text">Modelo / Descrição</th>
                              {displayedPeriodsInSalesTable.map(p => (
-                               <th key={p.id} className={`px-0 py-2 text-[9px] text-center text-white border-l border-slate-700 group relative whitespace-nowrap w-[46px] min-w-[46px] ${p.isGhost ? 'bg-slate-600' : 'bg-[#0f172a]'}`}>
+                               <th key={p.id} data-col={p.id} className={`px-0 py-2 text-[9px] text-center text-white border-l border-slate-700 group relative whitespace-nowrap w-[46px] min-w-[46px] ${p.isGhost ? 'bg-slate-600' : 'bg-[#0f172a]'}`}>
                                   <span className="high-contrast-text">{MONTH_NAMES[p.month]}/{String(p.year).slice(-2)}</span>
                                   <button onClick={() => togglePeriodGhost(p.id, p.isGhost)} className={`absolute top-0.5 left-0.5 transition-opacity ${p.isGhost ? 'opacity-100 text-yellow-400' : 'opacity-0 group-hover:opacity-100 text-white'}`} title="Tornar Fantasma"><Ghost size={12} /></button>
                                   <button onClick={() => { setPeriodToDelete(p); setIsPeriodDeleteModalOpen(true); }} className="absolute top-0.5 right-0.5 text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"><X size={10} /></button>
@@ -1509,13 +1582,13 @@ export default function App() {
                              }, 0);
 
                              return (
-                               <tr key={p.id} className="hover:bg-blue-500/5 transition-colors font-black table-row-hover">
+                               <tr key={p.id} data-item={p.id} className="hover:bg-blue-500/5 transition-colors font-black table-row-hover">
                                  <td className={`px-3 py-1 font-black border-l-4 sticky left-0 z-10 border-r-2 ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`} style={{ borderLeftColor: p.groupInfo.color }}>
                                     <div className="text-sm leading-tight">{p.cod}</div>
                                     <div title={p.desc} className="text-[9px] text-slate-500 italic uppercase font-bold whitespace-nowrap leading-tight">{p.desc}</div>
                                  </td>
                                  {displayedPeriodsInSalesTable.map(dp => (
-                                   <td key={dp.id} className={`px-0.5 py-1 border-l border-slate-200/10 text-center ${dp.isGhost ? 'opacity-40 bg-slate-200/50 dark:bg-slate-800/50' : ''}`}>
+                                   <td key={dp.id} data-col={dp.id} className={`px-0.5 py-1 border-l border-slate-200/10 text-center ${dp.isGhost ? 'opacity-40 bg-slate-200/50 dark:bg-slate-800/50' : ''}`}>
                                      <input key={`s-${p?.sales?.[dp.year]?.[dp.month] || 0}`} type="number" min="0" defaultValue={p?.sales?.[dp.year]?.[dp.month] || 0} onBlur={(e) => { if ((parseInt(e.target.value) || 0) !== (parseInt(p?.sales?.[dp.year]?.[dp.month]) || 0)) updateMonthlySale(p.id, dp.year, dp.month, e.target.value); }} className="sem-setas w-10 text-center border rounded-md py-0.5 text-xs font-black outline-none focus:ring-1 focus:ring-orange-400 theme-select" />
                                    </td>
                                  ))}
@@ -1534,7 +1607,7 @@ export default function App() {
               {activeTab === 'products' && (
                 <div className="animate-in fade-in space-y-3 font-black">
                   <div className={`rounded-2xl border-2 shadow-sm overflow-auto max-h-[calc(100vh-170px)] custom-scrollbar font-black ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
-                    <table className="w-full text-left font-black border-collapse text-sm">
+                    <table className="tabela-movel w-full text-left font-black border-collapse text-sm">
                         <thead className="uppercase text-[10px] font-black table-header-dark text-white sticky top-0 z-10">
                             <tr>
                                 <th className="px-4 py-2.5 high-contrast-text">Item / Descrição</th>
@@ -1551,7 +1624,7 @@ export default function App() {
                         </thead>
                         <tbody className={`divide-y-2 ${isDark ? 'divide-slate-800' : 'divide-slate-200'}`}>
                             {dashboardFilteredData.map(p => (
-                                <tr key={p.id} className="hover:bg-blue-500/5 transition-colors font-black table-row-hover">
+                                <tr key={p.id} data-item={p.id} className="hover:bg-blue-500/5 transition-colors font-black table-row-hover">
                                     <td className={`px-4 py-1.5 border-l-4 font-black ${isDark ? 'text-slate-300' : 'text-slate-900'}`} style={{ borderLeftColor: p.groupInfo.color }}>
                                         <span className={isDark ? 'text-white' : 'text-slate-900'}>{p.cod}</span>
                                         <span className="ml-2 text-[10px] uppercase italic text-slate-500 font-bold">{p.desc}</span>
@@ -1618,7 +1691,7 @@ export default function App() {
                         <tbody className={`divide-y-2 ${isDark ? 'divide-slate-800' : 'divide-slate-200'}`}>
                             {dashboardFilteredData.map((p, idx) => (
                                 <tr 
-                                  key={p.id} 
+                                  key={p.id} data-item={p.id}
                                   draggable 
                                   onDragStart={() => onDragStart(idx)}
                                   onDragOver={onDragOver}
@@ -1954,6 +2027,15 @@ export default function App() {
         </div>
       )}
     </div>
+    {user && !isTransitioning && acesso.eu && (<>
+      {abaAtual && <Cursores transporte={transporte} tela={tela} eu={acesso.eu} acompanhado={acompanhado} visivel={verCursores} />}
+      {!acesso.carregando && !acesso.perfil?.indisponivel && (perfilAberto || (!acesso.perfil?.nome && !perfilAdiado)) && (
+        <ModalPerfil eu={acesso.eu} primeiro={!acesso.perfil?.nome} isDark={isDark}
+          onSalvar={async (p) => { await salvarPerfil(user.uid, p); setPerfilAberto(false); }}
+          onFechar={() => { setPerfilAberto(false); setPerfilAdiado(true); }} />
+      )}
+      {negado && <SemPermissao onde={negado} isDark={isDark} onFechar={fecharNegado} />}
+    </>)}
     </>
   );
 }
