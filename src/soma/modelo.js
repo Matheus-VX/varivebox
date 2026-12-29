@@ -56,7 +56,8 @@ export function projetar({ estoque, d, entradas, hoje, ate }) {
   return { serie, ruptura, final: e };
 }
 
-export function analisar({ itens, pedidos, contagens, reajustes = [], config, hoje = hojeISO() }) {
+// contarCaminho = false: o que está a caminho aparece, mas não entra em duração, situação nem previsão.
+export function analisar({ itens, pedidos, contagens, reajustes = [], config, hoje = hojeISO(), contarCaminho = true }) {
   const cfg = { ...CONFIG_PADRAO, ...config };
   const abertos = porData(pedidos.filter(p => p.status !== 'recebido'));
   const todos = porData(pedidos);
@@ -75,10 +76,10 @@ export function analisar({ itens, pedidos, contagens, reajustes = [], config, ho
     const contado = c?.itens[item.id].q || 0;
     const base = contado + (c ? recebidoEntre(pedidos, item.id, c.data, hoje) : 0);
     const estoque = Math.max(0, base - (c ? Math.max(0, dias(c.data, hoje)) * d : 0));
-    const entradas = abertos.filter(p => qtd(p, item.id)).map(p => ({ data: chegada(p, cfg, hoje), q: qtd(p, item.id), pedido: p.id }));
-    const aCaminho = entradas.reduce((s, x) => s + x.q, 0);
+    const aCaminho = abertos.reduce((s, p) => s + qtd(p, item.id), 0);
+    const entradas = contarCaminho ? abertos.filter(p => qtd(p, item.id)).map(p => ({ data: chegada(p, cfg, hoje), q: qtd(p, item.id), pedido: p.id })) : [];
     const proj = projetar({ estoque, d, entradas, hoje, ate: somaDias(hoje, 900) });
-    const mesesTotal = d > 0 ? (estoque + aCaminho) / d / MES : null;
+    const mesesTotal = d > 0 ? (estoque + entradas.reduce((s, x) => s + x.q, 0)) / d / MES : null;
     const minimo = d * cfg.seguranca, preco = precoEm(item, hoje, pedidos, reajustes);
     const cedo = somaDias(hoje, cfg.prazo);                                   // o que um pedido feito hoje ainda salva
     const limite = somaDias(proximo, cfg.prazo);                              // chegada do próximo pedido regular

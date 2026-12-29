@@ -6,14 +6,22 @@ import { Selo, Titulo, brl, brlK, dt, mesAno, n0, n1, tema } from './ui';
 
 const Dica = ({ active, payload, isDark, f }) => active && payload?.length ? <div className={`px-3 py-2 rounded-lg border text-xs shadow-lg ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-200 text-slate-900'}`}>{f(payload[0].payload)}</div> : null;
 
-export default function Painel({ an, pedidos, isDark, ir, novoPedido }) {
+const CHAVE = 'soma-contar-caminho';
+const lerEscolha = () => { try { return localStorage.getItem(CHAVE) === '1'; } catch { return false; } };
+
+// O que está a caminho só entra na duração, situação e previsão se a pessoa ligar. A sugestão de compra
+// usa sempre a conta completa (anCom), para não pedir de novo o que já foi pedido.
+export default function Painel({ anCom, anSem, pedidos, isDark, ir, novoPedido }) {
   const t = tema(isDark);
+  const [contar, setContar] = useState(lerEscolha);
+  const mudar = () => { const v = !contar; setContar(v); try { localStorage.setItem(CHAVE, v ? '1' : '0'); } catch { /* sem armazenamento: vale só agora */ } };
+  const an = contar ? anCom : anSem;
   const ativas = an.linhas.filter(l => l.d > 0);
   const [sel, setSel] = useState('');
   const pior = [...ativas].sort((a, b) => a.mesesTotal - b.mesesTotal)[0];
   const l = an.porId[sel] || pior;
-  const sug = useMemo(() => sugerir(an, an.proximo), [an]);
-  const itensSug = an.linhas.filter(x => sug[x.item.id] > 0);
+  const sug = useMemo(() => sugerir(anCom, anCom.proximo), [anCom]);
+  const itensSug = anCom.linhas.filter(x => sug[x.item.id] > 0);
   const valorSug = itensSug.reduce((s, x) => s + sug[x.item.id] * x.item.lote * (x.preco || 0), 0);
   const urg = ativas.filter(x => x.pedirAte).sort((a, b) => a.pedirAte.localeCompare(b.pedirAte))[0];
   const valor = an.linhas.reduce((s, x) => s + x.valor, 0);
@@ -47,16 +55,23 @@ export default function Painel({ an, pedidos, isDark, ir, novoPedido }) {
       </div>
 
       <section className={`${t.card} p-4`}>
-        <Titulo sub={(itensSug.length ? `No pedido de ${dt(an.proximo)} entram ${itensSug.length} itens, cerca de ${brlK(valorSug)}. ` : `No pedido previsto para ${dt(an.proximo)}, nada precisa entrar. `) + (ativas.some(x => x.fonte !== 'contagem') ? 'O consumo ainda é estimado pelo ritmo das compras. A cada contagem mensal, passa a valer a saída real.' : 'Consumo calculado pelas contagens mensais.')}
+        <Titulo sub={(itensSug.length ? `Descontando o que já está a caminho, no pedido de ${dt(an.proximo)} entram ${itensSug.length} itens, cerca de ${brlK(valorSug)}. ` : `Descontando o que já está a caminho, nada precisa entrar no pedido previsto para ${dt(an.proximo)}. `) + (ativas.some(x => x.fonte !== 'contagem') ? 'O consumo ainda é estimado pelo ritmo das compras. A cada contagem mensal, passa a valer a saída real.' : 'Consumo calculado pelas contagens mensais.')}
           acao={<button className={t.botao} onClick={novoPedido}>Montar pedido <ArrowRight size={16} /></button>}>Quanto tempo o estoque dura</Titulo>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-2">
+          <button role="switch" aria-checked={contar} onClick={mudar} className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl text-sm ${t.suave}`}>
+            <span className={`w-9 h-5 rounded-full p-0.5 transition-colors ${contar ? 'bg-green-600' : isDark ? 'bg-slate-600' : 'bg-slate-400'}`}><span className={`block w-4 h-4 rounded-full bg-white transition-transform ${contar ? 'translate-x-4' : ''}`} /></span>
+            Contar o que está a caminho</button>
+          <p className={`text-xs ${t.fraco}`}>{contar ? 'A duração já soma os pedidos que ainda não chegaram.' : 'A duração usa só o estoque, sem os pedidos que ainda não chegaram.'}</p>
+        </div>
         <div className="overflow-x-auto custom-scrollbar">
           <table className="w-full text-sm">
-            <thead><tr className="text-left text-xs">{['Item', 'Estoque hoje', 'A caminho', 'Consumo/mês', 'Dura até', 'Situação', 'Pedir até'].map((h, i) => <th key={h} className={`py-2 px-2 font-bold whitespace-nowrap ${i && i < 4 ? 'text-right' : ''}`}><span className={t.fraco}>{h}</span></th>)}</tr></thead>
+            <thead><tr className="text-left text-xs">{['Item', an.ultCont ? `Contado ${dt(an.ultCont.data).slice(0, 5)}` : 'Contado', 'Hoje (estimado)', 'A caminho', 'Consumo/mês', 'Dura até', 'Situação', 'Pedir até'].map((h, i) => <th key={h} className={`py-2 px-2 font-bold whitespace-nowrap ${i && i < 5 ? 'text-right' : ''}`}><span className={t.fraco}>{h}</span></th>)}</tr></thead>
             <tbody>{an.linhas.map(x => (
               <tr key={x.item.id} data-item={x.item.id} onClick={() => x.d > 0 && setSel(x.item.id)} className={`border-t ${t.linha} ${x.d > 0 ? 'cursor-pointer' : 'opacity-60'} ${l.item.id === x.item.id ? t.suave : ''}`}>
                 <td className="py-2 px-2 whitespace-nowrap">{x.item.curto} <span className={`text-xs ${t.fraco}`}>{x.item.cod}</span></td>
+                <td className="px-2 text-right">{x.contagem ? n0(x.contado) : '—'}</td>
                 <td className="px-2 text-right">{n0(x.estoque)}</td>
-                <td className="px-2 text-right">{x.aCaminho ? n0(x.aCaminho) : '—'}</td>
+                <td className={`px-2 text-right ${contar ? '' : t.fraco}`}>{x.aCaminho ? n0(x.aCaminho) : '—'}</td>
                 <td className="px-2 text-right">{x.d ? n0(x.mes) : '—'}</td>
                 <td className="px-2 whitespace-nowrap">{x.d ? <>{mesAno(x.acaba) === '—' ? 'mais de 2 anos' : mesAno(x.acaba)} <span className={`text-xs ${t.fraco}`}>{n1(x.mesesTotal)} meses</span></> : '—'}</td>
                 <td className="px-2"><Selo s={x.status} isDark={isDark} /></td>
@@ -64,11 +79,12 @@ export default function Painel({ an, pedidos, isDark, ir, novoPedido }) {
               </tr>))}</tbody>
           </table>
         </div>
+        <p className={`text-xs mt-2 ${t.fraco}`}>"Hoje (estimado)" é o número contado, mais o que chegou depois, menos o consumo previsto desde a contagem.</p>
       </section>
 
       <div className="grid lg:grid-cols-2 gap-4">
         <section className={`${t.card} p-4`}>
-          <Titulo sub={`Já conta os pedidos em aberto. Linha tracejada: segurança de ${an.cfg.seguranca} dias (${n0(l.minimo)} peças).`}
+          <Titulo sub={`${contar ? 'Já soma os pedidos a caminho.' : 'Sem os pedidos a caminho.'} Linha tracejada: segurança de ${an.cfg.seguranca} dias (${n0(l.minimo)} peças).`}
             acao={<select aria-label="Item da previsão" value={l.item.id} onChange={e => setSel(e.target.value)} className="theme-select border-2 rounded-lg px-2 py-2 text-sm">{ativas.map(x => <option key={x.item.id} value={x.item.id}>{x.item.curto}</option>)}</select>}>Previsão do estoque</Titulo>
           <div className="h-60"><ResponsiveContainer width="100%" height="100%">
             <AreaChart data={proj} margin={{ top: 18, right: 26, left: 0, bottom: 0 }}>

@@ -22,6 +22,7 @@ export default function Soma({ isDark, onTema, menu, eu, pode, aba, irAba, onVol
   useEffect(() => { const p = COLS.map(c => onSnapshot(colDe('soma', c), s => setD(o => ({ ...o, [c]: s.docs.map(x => ({ ...x.data(), id: x.id })) })), e => { console.error(e); setErro('Não consegui ler os dados da SOMA no banco.'); })); return () => p.forEach(f => f()); }, []);
   const pronto = COLS.every(c => d[c]);
   const an = useMemo(() => pronto ? analisar({ ...d, config: d.config.find(c => c.id === 'geral') }) : null, [d, pronto]);
+  const anSem = useMemo(() => pronto ? analisar({ ...d, config: d.config.find(c => c.id === 'geral'), contarCaminho: false }) : null, [d, pronto]);
   useEffect(() => { document.getElementById('scrollable-content')?.scrollTo({ top: 0 }); }, [aba, editando]);
   const abas = MODULOS_ACESSO.find(m => m.id === 'soma').abas;
   const ir = (a) => { setEditando(null); irAba(a); };
@@ -63,7 +64,7 @@ export default function Soma({ isDark, onTema, menu, eu, pode, aba, irAba, onVol
       <div id="scrollable-content" className={`relative flex-1 overflow-y-auto p-3 md:p-5 pb-20 ${isDark ? 'bg-slate-950' : 'bg-slate-50'}`}>
         <div className="max-w-6xl mx-auto">
           {erro ? <p role="alert" className={`${t.card} p-5 text-sm text-red-500`}>{erro}</p> : !an ? <p className={`text-sm ${t.fraco}`}>Carregando...</p> : (<>
-            {aba === 'painel' && <Painel an={an} pedidos={d.pedidos} isDark={isDark} ir={ir} novoPedido={() => { if (pode('soma', 'pedidos')) setEditando({ novo: true }); irAba('pedidos'); }} />}
+            {aba === 'painel' && <Painel anCom={an} anSem={anSem} pedidos={d.pedidos} isDark={isDark} ir={ir} novoPedido={() => { if (pode('soma', 'pedidos')) setEditando({ novo: true }); irAba('pedidos'); }} />}
             {aba === 'contagem' && <Contagem an={an} contagens={d.contagens} pedidos={d.pedidos} isDark={isDark} salvar={salvarContagem} apagar={apagarContagem} />}
             {aba === 'pedidos' && <Pedidos an={an} pedidos={d.pedidos} reajustes={d.reajustes} isDark={isDark} salvar={salvarPedido} apagar={apagarPedido} editando={editando} setEditando={setEditando} />}
             {aba === 'precos' && <Precos an={an} pedidos={d.pedidos} reajustes={d.reajustes} isDark={isDark} salvarReajuste={salvarReajuste} apagarReajuste={apagarReajuste} />}
